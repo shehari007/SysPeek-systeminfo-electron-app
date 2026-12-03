@@ -1,11 +1,10 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
-import './index.css'
-import './App.css'
-import './theme-extra.css'
-import './design-system.css'
-import './shell.css'
+import './styles/tokens.css'
+import './styles/base.css'
+import './styles/shell.css'
+import './styles/components.css'
 
 const container = document.getElementById('root')
 if (container) {

@@ -1,286 +1,188 @@
 import type { StaticInfo } from '@shared/ipc'
 import type { Systeminformation } from 'systeminformation'
-import {
-  DesktopOutlined,
-  ExpandOutlined,
-  EyeOutlined,
-  ThunderboltOutlined,
-  ColumnWidthOutlined,
-  BorderOuterOutlined
-} from '@ant-design/icons'
-import {
-  PageHeader,
-  Section,
-  GlassCard,
-  SpecGrid,
-  StatTile,
-  Meter,
-  HealthPill,
-  EmptyHint
-} from '../ui/kit'
-import { display } from '../../lib/format'
-import type { SpecItem } from '../ui/kit'
+import { Badge, Empty, Facts, Hero, Page, Panel, Props, Section } from '../ui/kit'
+import { joinParts, plural, text, yesNo } from '../../lib/format'
 
-const ACCENT = '#7cc4ff'
+type Screen = Systeminformation.GraphicsDisplayData
 
-function connectionHealth(connection: string | null | undefined): 'good' | 'warn' | 'info' {
-  const c = (connection ?? '').toLowerCase()
-  if (c.includes('internal') || c.includes('built')) return 'info'
-  if (c.includes('displayport') || c.includes('dp') || c.includes('thunderbolt')) return 'good'
-  if (c.includes('hdmi')) return 'warn'
-  return 'info'
-}
-
-function resText(x: number | null, y: number | null): string {
-  return x && y ? `${x} x ${y}` : 'N/A'
-}
-
-function megapixels(x: number | null, y: number | null): string {
-  if (!x || !y) return 'N/A'
-  return `${((x * y) / 1_000_000).toFixed(1)} MP`
-}
-
-function aspectRatio(x: number | null, y: number | null): string {
-  if (!x || !y) return 'N/A'
-  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b))
-  const g = gcd(x, y)
-  return `${x / g}:${y / g}`
-}
-
-// systeminformation reports physical display size in centimeters, so convert to
-// inches for the size, diagonal and PPI figures.
+// systeminformation reports the physical size in centimeters.
 const CM_PER_INCH = 2.54
 
-function diagonalInches(sizeX: number | null, sizeY: number | null): string {
-  if (!sizeX || !sizeY) return 'N/A'
-  return `${(Math.sqrt(sizeX * sizeX + sizeY * sizeY) / CM_PER_INCH).toFixed(1)}"`
+function res(x: number | null | undefined, y: number | null | undefined): string | null {
+  return x && y ? `${x} × ${y}` : null
 }
 
-function physicalInches(sizeX: number | null | undefined, sizeY: number | null | undefined): string {
-  if (!sizeX || !sizeY) return 'N/A'
-  return `${(sizeX / CM_PER_INCH).toFixed(1)}" x ${(sizeY / CM_PER_INCH).toFixed(1)}"`
+function aspect(x: number | null, y: number | null): string | null {
+  if (!x || !y) return null
+  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b))
+  const g = gcd(x, y)
+  const w = x / g
+  const h = y / g
+  // Panels such as 3420x2224 reduce to unreadable ratios; show the decimal instead.
+  return w > 64 ? `${(x / y).toFixed(2)}:1` : `${w}:${h}`
 }
 
-function ppi(
-  resX: number | null,
-  resY: number | null,
-  sizeX: number | null,
-  sizeY: number | null
-): string {
-  if (!resX || !resY || !sizeX || !sizeY) return 'N/A'
-  const diagPx = Math.sqrt(resX * resX + resY * resY)
-  const diagIn = Math.sqrt(sizeX * sizeX + sizeY * sizeY) / CM_PER_INCH
-  if (diagIn === 0) return 'N/A'
-  return `${Math.round(diagPx / diagIn)} PPI`
+function diagonal(d: Screen): string | null {
+  if (!d.sizeX || !d.sizeY) return null
+  return `${(Math.hypot(d.sizeX, d.sizeY) / CM_PER_INCH).toFixed(1)}″`
 }
 
-export default function Display({ siData }: { siData: StaticInfo | null }): React.JSX.Element {
-  const displays: Systeminformation.GraphicsDisplayData[] = siData?.graphics?.displays ?? []
+function density(d: Screen): string | null {
+  if (!d.resolutionX || !d.resolutionY || !d.sizeX || !d.sizeY) return null
+  const inches = Math.hypot(d.sizeX, d.sizeY) / CM_PER_INCH
+  return inches ? `${Math.round(Math.hypot(d.resolutionX, d.resolutionY) / inches)} ppi` : null
+}
 
-  if (displays.length === 0) {
-    return (
-      <div className="section-container">
-        <PageHeader
-          icon={<ExpandOutlined />}
-          title="Displays"
-          subtitle="Connected monitors and their capabilities"
-          color={ACCENT}
-          stats={[{ label: 'Displays', value: '0' }]}
-        />
-        <EmptyHint
-          icon={<DesktopOutlined />}
-          title="No displays detected"
-          description="No display devices were reported by the system information provider."
-        />
-      </div>
-    )
-  }
+function scale(d: Screen): string | null {
+  if (!d.resolutionX || !d.currentResX) return null
+  const factor = d.resolutionX / d.currentResX
+  if (Math.abs(factor - 1) < 0.01) return 'Native (1×)'
+  return `${factor.toFixed(factor % 1 === 0 ? 0 : 2)}× (HiDPI)`
+}
 
-  const primary = displays.find((d) => d.main) ?? displays[0]
-  const maxRefresh = displays.reduce((m, d) => Math.max(m, d.currentRefreshRate ?? 0), 0)
-  const builtinCount = displays.filter((d) => d.builtin).length
-  const connections = [...new Set(displays.map((d) => d.connection).filter(Boolean))] as string[]
+const width = (d: Screen): number => d.currentResX || d.resolutionX || 0
+const height = (d: Screen): number => d.currentResY || d.resolutionY || 0
 
-  const primaryRes = resText(primary?.resolutionX ?? null, primary?.resolutionY ?? null)
-
-  // Virtual desktop bounding box, derived from each display's offset plus its
-  // active resolution. Falls back to the native resolution when the current one
-  // is not reported.
-  const activeW = (d: Systeminformation.GraphicsDisplayData): number =>
-    d.currentResX ?? d.resolutionX ?? 0
-  const activeH = (d: Systeminformation.GraphicsDisplayData): number =>
-    d.currentResY ?? d.resolutionY ?? 0
-
-  const virtualW = displays.reduce((m, d) => Math.max(m, (d.positionX ?? 0) + activeW(d)), 0)
-  const virtualH = displays.reduce((m, d) => Math.max(m, (d.positionY ?? 0) + activeH(d)), 0)
-  const virtualDesktop = virtualW && virtualH ? `${virtualW} x ${virtualH}` : 'N/A'
-
-  const totalPixels = displays.reduce((sum, d) => sum + activeW(d) * activeH(d), 0)
-  const totalMp = totalPixels ? `${(totalPixels / 1_000_000).toFixed(1)} MP` : 'N/A'
-
-  const showLayout = displays.length > 1
+/** The virtual desktop drawn to scale, like the system display settings. */
+function Arrangement({ displays }: { displays: Screen[] }): React.JSX.Element | null {
+  const placed = displays.filter((d) => width(d) && height(d))
+  if (placed.length === 0) return null
+  const minX = Math.min(...placed.map((d) => d.positionX ?? 0))
+  const minY = Math.min(...placed.map((d) => d.positionY ?? 0))
+  const maxX = Math.max(...placed.map((d) => (d.positionX ?? 0) + width(d)))
+  const maxY = Math.max(...placed.map((d) => (d.positionY ?? 0) + height(d)))
+  const VIEW_W = 800
+  const VIEW_H = 220
+  const PAD = 16
+  const k = Math.min((VIEW_W - PAD * 2) / (maxX - minX), (VIEW_H - PAD * 2) / (maxY - minY))
+  const offsetX = (VIEW_W - (maxX - minX) * k) / 2
+  const offsetY = (VIEW_H - (maxY - minY) * k) / 2
 
   return (
-    <div className="section-container">
-      <PageHeader
-        icon={<ExpandOutlined />}
-        title="Displays"
-        subtitle="Connected monitors, native and current resolutions, and physical geometry"
-        color={ACCENT}
-        stats={[
-          { label: 'Displays', value: String(displays.length), color: ACCENT },
-          { label: 'Primary Native', value: primaryRes, color: '#a78bfa' },
-          { label: 'Max Refresh', value: maxRefresh ? `${maxRefresh} Hz` : 'N/A', color: '#34d399' },
-          { label: 'Built-in', value: `${builtinCount} / ${displays.length}`, color: '#fbbf24' }
-        ]}
-      />
-
-      {showLayout && (
-        <Section
-          icon={<DesktopOutlined />}
-          title="DESKTOP LAYOUT"
-          color={ACCENT}
-          extra={
-            connections.length > 0 ? (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                {connections.map((c) => (
-                  <HealthPill key={c} status={connectionHealth(c)}>
-                    {c}
-                  </HealthPill>
-                ))}
-              </div>
-            ) : undefined
-          }
-        >
-          <div className="ds-cards-3">
-            <StatTile
-              icon={<EyeOutlined />}
-              label="Primary Display"
-              value={display(primary?.model || primary?.deviceName)}
-              sub={display(primary?.vendor)}
-              color="#a78bfa"
-            />
-            <StatTile
-              icon={<ExpandOutlined />}
-              label="Virtual Desktop"
-              value={virtualDesktop}
-              sub={`${displays.length - builtinCount} external · ${builtinCount} built-in`}
-              color={ACCENT}
-            />
-            <StatTile
-              icon={<DesktopOutlined />}
-              label="Combined Pixels"
-              value={totalMp}
-              sub="Sum of all active desktop areas"
-              color="#34d399"
-            />
-          </div>
-        </Section>
-      )}
-
-      {displays.map((d, index) => {
-        const nativeRes = resText(d.resolutionX, d.resolutionY)
-        const currentRes = resText(d.currentResX, d.currentResY)
-
-        const nativePx =
-          d.resolutionX && d.resolutionY ? d.resolutionX * d.resolutionY : 0
-        const currentPx = d.currentResX && d.currentResY ? d.currentResX * d.currentResY : 0
-        const scaleRatio = nativePx && currentPx ? (currentPx / nativePx) * 100 : null
-        const isNative = scaleRatio !== null && Math.round(scaleRatio) === 100
-
-        const items: SpecItem[] = [
-          { label: 'Model', value: display(d.model), span: 2 },
-          { label: 'Vendor', value: display(d.vendor) },
-          { label: 'Device Name', value: display(d.deviceName), mono: true, span: 2 },
-          { label: 'Vendor ID', value: display(d.vendorId), mono: true },
-          { label: 'Connection', value: display(d.connection), color: ACCENT },
-          {
-            label: 'Role',
-            value: d.main ? 'Primary' : 'Secondary',
-            color: d.main ? '#34d399' : undefined
-          },
-          { label: 'Built-in', value: d.builtin ? 'Yes' : 'No' },
-          { label: 'Pixel Depth', value: d.pixelDepth ? `${d.pixelDepth} bit` : 'N/A' },
-          { label: 'Production Year', value: display(d.productionYear) },
-          {
-            label: 'Physical Size',
-            value: physicalInches(d.sizeX, d.sizeY),
-            hint: 'Width x height of the active area, converted from the reported centimeters'
-          },
-          {
-            label: 'Position',
-            value:
-              d.positionX !== undefined && d.positionY !== undefined
-                ? `(${d.positionX}, ${d.positionY})`
-                : 'N/A',
-            hint: 'Top-left offset within the virtual desktop'
-          },
-          { label: 'Serial', value: display(d.serial), mono: true, copyable: true, span: 2 },
-          { label: 'Display ID', value: display(d.displayId), mono: true, copyable: true, span: 3 }
-        ]
-
-        const glow = d.main ? '#34d399' : ACCENT
-
+    <svg
+      className="arrangement"
+      viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
+      role="img"
+      aria-label={`Desktop arrangement of ${plural(placed.length, 'display')}`}
+    >
+      {placed.map((d, i) => {
+        const x = offsetX + ((d.positionX ?? 0) - minX) * k
+        const y = offsetY + ((d.positionY ?? 0) - minY) * k
+        const w = width(d) * k
+        const h = height(d) * k
         return (
-          <Section
-            key={d.displayId ?? d.deviceName ?? index}
-            icon={<EyeOutlined />}
-            title={(d.model || d.deviceName || `DISPLAY ${index + 1}`).toUpperCase()}
-            color={glow}
-            extra={
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                {d.main && <HealthPill status="good">Primary</HealthPill>}
-                {d.builtin && <HealthPill status="info">Built-in</HealthPill>}
-                {scaleRatio !== null && (
-                  <HealthPill status={isNative ? 'good' : 'warn'}>
-                    {isNative ? 'Native' : 'Scaled'}
-                  </HealthPill>
-                )}
-                {d.connection && (
-                  <HealthPill status={connectionHealth(d.connection)}>{d.connection}</HealthPill>
-                )}
-              </div>
-            }
-          >
-            <div className="ds-cards-3">
-              <StatTile
-                icon={<ColumnWidthOutlined />}
-                label="Native Resolution"
-                value={nativeRes}
-                sub={`${megapixels(d.resolutionX, d.resolutionY)} · ${aspectRatio(d.resolutionX, d.resolutionY)}`}
-                color="#7cc4ff"
-              />
-              <StatTile
-                icon={<ThunderboltOutlined />}
-                label="Current Mode"
-                value={currentRes}
-                sub={d.currentRefreshRate ? `${d.currentRefreshRate} Hz` : 'Refresh N/A'}
-                color="#a78bfa"
-              />
-              <StatTile
-                icon={<BorderOuterOutlined />}
-                label="Panel Size"
-                value={diagonalInches(d.sizeX, d.sizeY)}
-                sub={ppi(d.resolutionX, d.resolutionY, d.sizeX, d.sizeY)}
-                color="#34d399"
-              />
-            </div>
-            {scaleRatio !== null && (
-              <GlassCard>
-                <Meter
-                  label="Active pixels vs native panel"
-                  percent={scaleRatio}
-                  color={isNative ? '#34d399' : '#fbbf24'}
-                  right={`${scaleRatio.toFixed(0)}%`}
-                />
-              </GlassCard>
-            )}
-            <GlassCard className="ds-glow" glow={glow}>
-              <SpecGrid columns={3} items={items} />
-            </GlassCard>
-          </Section>
+          <g key={i}>
+            <rect x={x + 2} y={y + 2} width={w - 4} height={h - 4} rx={6} data-main={d.main} />
+            <text x={x + w / 2} y={y + h / 2 - 2} textAnchor="middle">
+              {text(d.model) ?? `Display ${i + 1}`}
+            </text>
+            <text className="sub" x={x + w / 2} y={y + h / 2 + 15} textAnchor="middle">
+              {res(width(d), height(d))}
+            </text>
+          </g>
         )
       })}
-    </div>
+    </svg>
+  )
+}
+
+export default function Display({ info }: { info: StaticInfo }): React.JSX.Element {
+  const displays = info.graphics?.displays ?? []
+  const primary = displays.find((d) => d.main) ?? displays[0]
+  const maxRefresh = displays.reduce((m, d) => Math.max(m, d.currentRefreshRate ?? 0), 0)
+  const builtIn = displays.filter((d) => d.builtin).length
+
+  return (
+    <Page>
+      <Hero
+        title={
+          displays.length === 1
+            ? (text(primary?.model) ?? 'Display')
+            : displays.length > 1
+              ? plural(displays.length, 'display')
+              : 'Displays'
+        }
+        sub={joinParts(
+          primary ? res(primary.resolutionX, primary.resolutionY) : null,
+          maxRefresh ? `${maxRefresh} Hz` : null,
+          text(primary?.connection)
+        )}
+      />
+      {displays.length === 0 ? (
+        <Empty title="No displays reported" desc="The system did not list any connected display." />
+      ) : (
+        <>
+          <Facts
+            items={[
+              { label: 'Displays', value: String(displays.length) },
+              { label: 'Built-in', value: String(builtIn) },
+              { label: 'Primary', value: text(primary?.model) ?? '—' },
+              { label: 'Highest refresh', value: maxRefresh ? `${maxRefresh} Hz` : '—' }
+            ]}
+          />
+          <Section title="Arrangement">
+            <Panel pad>
+              <Arrangement displays={displays} />
+            </Panel>
+          </Section>
+          {displays.map((d, i) => (
+            <Section
+              key={`${d.displayId ?? d.deviceName ?? i}`}
+              title={text(d.model) ?? `Display ${i + 1}`}
+              aside={
+                <>
+                  {d.main ? <Badge tone="info">Primary</Badge> : null}
+                  {d.builtin ? <Badge>Built-in</Badge> : null}
+                </>
+              }
+            >
+              <Panel>
+                <Props
+                  items={[
+                    { label: 'Native resolution', value: res(d.resolutionX, d.resolutionY) },
+                    { label: 'Aspect ratio', value: aspect(d.resolutionX, d.resolutionY) },
+                    {
+                      label: 'Current mode',
+                      value: res(d.currentResX, d.currentResY)
+                        ? `${res(d.currentResX, d.currentResY)}${d.currentRefreshRate ? ` at ${d.currentRefreshRate} Hz` : ''}`
+                        : null
+                    },
+                    { label: 'Scale', value: scale(d) },
+                    { label: 'Diagonal', value: diagonal(d) },
+                    { label: 'Pixel density', value: density(d) },
+                    { label: 'Color depth', value: d.pixelDepth ? `${d.pixelDepth}-bit` : null },
+                    { label: 'Connection', value: text(d.connection) },
+                    { label: 'Vendor', value: text(d.vendor) },
+                    { label: 'Vendor ID', value: text(d.vendorId), mono: true },
+                    { label: 'Built-in', value: yesNo(d.builtin) },
+                    {
+                      label: 'Year of manufacture',
+                      value: Number(d.productionYear) > 1990 ? String(d.productionYear) : null
+                    },
+                    {
+                      label: 'Position',
+                      value:
+                        d.positionX !== undefined && d.positionY !== undefined
+                          ? `${d.positionX}, ${d.positionY}`
+                          : null,
+                      hint: 'Top-left corner within the virtual desktop'
+                    },
+                    { label: 'Device name', value: text(d.deviceName), mono: true },
+                    { label: 'Serial', value: text(d.serial), mono: true, copy: true },
+                    {
+                      label: 'Display ID',
+                      value: text(d.displayId),
+                      mono: true,
+                      copy: true,
+                      full: true
+                    }
+                  ]}
+                />
+              </Panel>
+            </Section>
+          ))}
+        </>
+      )}
+    </Page>
   )
 }

@@ -1,6 +1,8 @@
 import { Tray, Menu, nativeImage } from 'electron'
 import trayIconAsset from '../../resources/tray-icon.png?asset'
+import trayTemplateAsset from '../../resources/tray-iconTemplate.png?asset'
 import type { DynamicStats } from '@shared/ipc'
+import { memoryInUse } from '@shared/memory'
 
 let tray: Tray | null = null
 
@@ -11,8 +13,11 @@ export interface TrayCallbacks {
 }
 
 export function createTray(cb: TrayCallbacks): Tray {
-  const image = nativeImage.createFromPath(trayIconAsset).resize({ width: 18, height: 18 })
-  if (process.platform === 'darwin') image.setTemplateImage(true)
+  // macOS gets a monochrome template that the menu bar tints for light and dark
+  // mode; elsewhere a color icon. Both load their @2x sibling automatically.
+  const isMac = process.platform === 'darwin'
+  const image = nativeImage.createFromPath(isMac ? trayTemplateAsset : trayIconAsset)
+  if (isMac) image.setTemplateImage(true)
 
   tray = new Tray(image)
   tray.setToolTip('SysPeek')
@@ -31,7 +36,7 @@ export function createTray(cb: TrayCallbacks): Tray {
 
 export function updateTrayStats(stats: DynamicStats): void {
   if (!tray) return
-  const memPct = stats.mem.total ? Math.round((stats.mem.used / stats.mem.total) * 100) : 0
+  const memPct = stats.mem.total ? Math.round((memoryInUse(stats.mem) / stats.mem.total) * 100) : 0
   const temp = stats.cpuTemp != null ? ` | ${stats.cpuTemp}°C` : ''
   tray.setToolTip(`SysPeek\nCPU ${stats.cpuLoad}%${temp} | RAM ${memPct}%`)
 }

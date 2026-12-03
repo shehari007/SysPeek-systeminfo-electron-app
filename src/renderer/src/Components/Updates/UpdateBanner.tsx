@@ -1,98 +1,113 @@
 import { useEffect, useState } from 'react'
-import { Alert, Button, Progress } from 'antd'
-import { DownloadOutlined, ExportOutlined, ReloadOutlined } from '@ant-design/icons'
 import type { UpdateStatus } from '@shared/ipc'
 import { sysapi, updater } from '../../lib/api'
+import { consumeManualCheck } from '../../lib/actions'
+import { toast } from '../../lib/toast'
+import { Button } from '../ui/controls'
+import { Icon } from '../ui/icons'
+import { MiniBar } from '../ui/kit'
 
+/** A slim bar under the toolbar that appears only while an update needs attention. */
 export default function UpdateBanner(): React.JSX.Element | null {
   const [status, setStatus] = useState<UpdateStatus | null>(null)
+  const [dismissed, setDismissed] = useState<string | null>(null)
 
   useEffect(() => {
     updater
       .getStatus()
       .then(setStatus)
       .catch(() => {})
-    return updater.onStatus(setStatus)
+    return updater.onStatus((next) => {
+      setStatus(next)
+      if (next.state === 'not-available' && consumeManualCheck()) {
+        toast({ tone: 'good', title: 'SysPeek is up to date' })
+      }
+      if (next.state === 'error') consumeManualCheck()
+    })
   }, [])
 
   if (!status) return null
   const { state, version } = status
-  const label = version ? `v${version}` : ''
+  const label = version ? `SysPeek ${version}` : 'A new version'
+  const key = `${state}:${version ?? ''}`
+  if (dismissed === key) return null
+
+  const close = (
+    <Button
+      variant="ghost"
+      icon="close"
+      iconOnly
+      label="Dismiss"
+      onClick={() => setDismissed(key)}
+    />
+  )
 
   if (state === 'error') {
     return (
-      <Alert
-        className="update-banner"
-        type="error"
-        showIcon
-        closable
-        message="Update check failed"
-        description={status.error ?? 'Unknown error while checking for updates.'}
-      />
+      <div className="banner" data-tone="bad" role="alert">
+        <Icon name="alert" className="banner-icon" />
+        <div className="banner-text">
+          <span className="banner-title">Update check failed</span>
+          <span className="banner-desc" title={status.error ?? undefined}>
+            {status.error ?? 'Unknown error while checking for updates.'}
+          </span>
+        </div>
+        {close}
+      </div>
     )
   }
 
-  // Platforms that can detect an update but not install one, currently macOS.
-  // Showing the usual progress bar here would sit at zero forever, because
-  // nothing is downloading and nothing is going to.
+  // macOS can learn about an update but not install an unsigned build, so it
+  // links to the release instead of showing a download that would never start.
   if (state === 'available' && status.manualDownload) {
     return (
-      <Alert
-        className="update-banner"
-        type="info"
-        showIcon
-        closable
-        icon={<DownloadOutlined />}
-        message={`Update ${label} is available`}
-        description="Automatic install is not supported on this platform. Download the new version from the releases page."
-        action={
-          <Button
-            size="small"
-            type="primary"
-            icon={<ExportOutlined />}
-            onClick={() => {
-              sysapi.openExternal(status.releaseUrl).catch(() => {})
-            }}
-          >
-            Open Releases
-          </Button>
-        }
-      />
+      <div className="banner" role="status">
+        <Icon name="download" className="banner-icon" />
+        <div className="banner-text">
+          <span className="banner-title">{label} is available</span>
+          <span className="banner-desc">Download it from the releases page to update.</span>
+        </div>
+        <Button
+          variant="primary"
+          size="sm"
+          icon="external"
+          onClick={() => void sysapi.openExternal(status.releaseUrl).catch(() => {})}
+        >
+          Open releases
+        </Button>
+        {close}
+      </div>
     )
   }
 
   if (state === 'available' || state === 'downloading') {
     return (
-      <Alert
-        className="update-banner"
-        type="info"
-        showIcon
-        icon={<DownloadOutlined />}
-        message={`Downloading update ${label}`}
-        description={<Progress percent={status.percent} size="small" status="active" />}
-      />
+      <div className="banner" role="status">
+        <Icon name="download" className="banner-icon" />
+        <div className="banner-text">
+          <span className="banner-title">Downloading {label}</span>
+          <span className="banner-desc num">{status.percent}%</span>
+        </div>
+        <div className="banner-progress">
+          <MiniBar percent={status.percent} />
+        </div>
+      </div>
     )
   }
 
   if (state === 'downloaded') {
     return (
-      <Alert
-        className="update-banner"
-        type="success"
-        showIcon
-        message={`Update ${label} is ready to install`}
-        description="Restart SysPeek to apply the latest version."
-        action={
-          <Button
-            size="small"
-            type="primary"
-            icon={<ReloadOutlined />}
-            onClick={() => updater.installNow()}
-          >
-            Restart & Install
-          </Button>
-        }
-      />
+      <div className="banner" role="status">
+        <Icon name="check" className="banner-icon" />
+        <div className="banner-text">
+          <span className="banner-title">{label} is ready</span>
+          <span className="banner-desc">Restart SysPeek to finish updating.</span>
+        </div>
+        <Button variant="primary" size="sm" icon="refresh" onClick={() => updater.installNow()}>
+          Restart and update
+        </Button>
+        {close}
+      </div>
     )
   }
 

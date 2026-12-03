@@ -74,6 +74,21 @@ OK. 1 artifact(s) match their manifest across 1 file(s).
 
 If it reports a mismatch, do not upload. Rebuild and run it again.
 
+### Building every platform at once
+
+On an Apple silicon Mac, one command builds the macOS (arm64), Windows (x64) and
+Linux (x64) packages and verifies all three update manifests:
+
+```bash
+npm run release:all
+```
+
+`release/` then holds the `.dmg` and `.zip` with `latest-mac.yml`, the Windows
+installer with `latest.yml`, and the `.AppImage` and `.deb` with
+`latest-linux.yml`, each with its `.blockmap`. The Windows installer can be
+built on a Mac because `electron-builder.yml` pins the current NSIS and AppImage
+toolsets, whose tools run natively on Apple silicon.
+
 ### 4. Tag the commit
 
 ```bash
@@ -124,7 +139,7 @@ To add files to a release that already exists, `gh release upload "v$v" <files>`
 with `--clobber` to replace an asset of the same name.
 
 **Manually, no token needed.** Open the
-[new release page](https://github.com/shehari007/SysPeek-hwinfo-react-electron-app/releases/new),
+[new release page](https://github.com/shehari007/SysPeek-systeminfo-electron-app/releases/new),
 choose the `v2.0.1` tag, and drag in all three files from `release/`: the `.exe`,
 the `.exe.blockmap` and `latest.yml`. Save it as a draft first, check the asset
 list, then press Publish.

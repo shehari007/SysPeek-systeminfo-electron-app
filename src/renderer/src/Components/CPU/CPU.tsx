@@ -1,33 +1,14 @@
 import { useMemo } from 'react'
-import {
-  ThunderboltOutlined,
-  DatabaseOutlined,
-  ClusterOutlined,
-  DashboardOutlined,
-  SafetyCertificateOutlined,
-  ApiOutlined,
-  ExperimentOutlined,
-  BranchesOutlined
-} from '@ant-design/icons'
 import type { StaticInfo } from '@shared/ipc'
-import type { Systeminformation } from 'systeminformation'
-import {
-  PageHeader,
-  Section,
-  GlassCard,
-  SpecGrid,
-  StatTile,
-  Meter,
-  HealthPill,
-  EmptyHint,
-  type SpecItem
-} from '../ui/kit'
-import { formatBytes, formatGHz, display } from '../../lib/format'
-import { CpuLive } from '../Live/LiveSections'
+import { Badge, Facts, Grid, Hero, Metric, Page, Panel, Props, Section } from '../ui/kit'
+import { formatBytes, formatGHz, joinParts, plural, text, yesNo } from '../../lib/format'
+import { cpuName } from '../../lib/machine'
+import { useLiveHistory, useLiveStats } from '../../lib/live'
+import TimeSeries from '../Charts/TimeSeries'
+import CoreBars from '../Charts/CoreBars'
+import Sensors from '../Charts/Sensors'
 
-const ACCENT = '#7cc4ff'
-
-/** Friendly labels for notable CPU feature flags. */
+/** Names for the instruction-set extensions people look for. */
 const FLAG_LABELS: Record<string, string> = {
   avx: 'AVX',
   avx2: 'AVX2',
@@ -55,309 +36,211 @@ const FLAG_LABELS: Record<string, string> = {
   nx: 'NX',
   rdrand: 'RDRAND',
   rdseed: 'RDSEED',
-  mmx: 'MMX',
   popcnt: 'POPCNT',
-  tsc: 'TSC',
-  pae: 'PAE',
   pclmulqdq: 'PCLMULQDQ',
-  pdpe1gb: '1GB Pages',
-  lm: '64-bit'
+  pdpe1gb: '1 GB pages',
+  lm: 'x86-64'
 }
 
-function CPU({ siData }: { siData: StaticInfo | null }): React.JSX.Element {
-  const cpu = siData?.cpu ?? ({} as Systeminformation.CpuData)
-  const cache = siData?.cpuCache ?? ({} as Systeminformation.CpuCacheData)
+const pct = (v: number): string => `${v.toFixed(1)}%`
 
-  const hasData = Boolean(cpu.brand || cpu.manufacturer)
-
-  // Parse the raw flags string into recognised + extra feature tags.
-  const { known, extraCount, totalFlags } = useMemo(() => {
-    const raw = (cpu.flags ?? '').trim()
-    if (!raw) return { known: [] as { key: string; label: string }[], extraCount: 0, totalFlags: 0 }
-    const parts = raw.split(/\s+/).filter(Boolean)
-    const seen = new Set<string>()
-    const list: { key: string; label: string }[] = []
-    for (const p of parts) {
-      const lower = p.toLowerCase()
-      const label = FLAG_LABELS[lower]
-      if (label && !seen.has(label)) {
-        seen.add(label)
-        list.push({ key: lower, label })
-      }
-    }
-    return { known: list, extraCount: parts.length - seen.size, totalFlags: parts.length }
-  }, [cpu.flags])
-
-  // Cache levels, plus the total used for the share meters.
-  const cacheItems = useMemo(
-    () => [
-      { label: 'L1 Data', value: cache.l1d, color: '#ff9d6b' },
-      { label: 'L1 Instruction', value: cache.l1i, color: '#ffd666' },
-      { label: 'L2 Unified', value: cache.l2, color: '#5dd39e' },
-      { label: 'L3 Shared', value: cache.l3, color: ACCENT }
-    ],
-    [cache]
-  )
-  const totalCache = cacheItems.reduce((sum, c) => sum + (c.value || 0), 0)
-  const reportedLevels = cacheItems.filter((c) => (c.value || 0) > 0).length
-
-  if (!hasData) {
-    return (
-      <div className="section-container">
-        <EmptyHint
-          icon={<ThunderboltOutlined />}
-          title="No CPU data"
-          description="Processor information is not available yet."
-        />
-      </div>
-    )
-  }
-
-  // systeminformation sometimes reports speedMax below the base speed when it
-  // cannot read the turbo ceiling, so clamp it to at least the base clock.
-  const maxClock = Math.max(cpu.speed || 0, cpu.speedMax || 0)
-  const hasHybrid = Boolean(cpu.performanceCores || cpu.efficiencyCores)
-  const threadsPerCore =
-    cpu.physicalCores && cpu.cores ? (cpu.cores / cpu.physicalCores).toFixed(0) : null
-
-  // Complementary tiles only: nothing here repeats a PageHeader stat.
-  const tiles = [
-    hasHybrid ? (
-      <StatTile
-        key="hybrid"
-        icon={<BranchesOutlined />}
-        label="Core Layout"
-        value={`${display(cpu.performanceCores)}P + ${display(cpu.efficiencyCores)}E`}
-        sub="Hybrid architecture"
-        color="#5dd39e"
-      />
-    ) : null,
-    threadsPerCore ? (
-      <StatTile
-        key="tpc"
-        icon={<ClusterOutlined />}
-        label="Threads per Core"
-        value={threadsPerCore}
-        sub={threadsPerCore === '1' ? 'No SMT' : 'SMT enabled'}
-        color={ACCENT}
-      />
-    ) : null,
-    totalCache > 0 ? (
-      <StatTile
-        key="cache"
-        icon={<DatabaseOutlined />}
-        label="Total Cache"
-        value={formatBytes(totalCache)}
-        sub={`${reportedLevels} level${reportedLevels === 1 ? '' : 's'} reported`}
-        color="#ff9d6b"
-      />
-    ) : null,
-    totalFlags > 0 ? (
-      <StatTile
-        key="flags"
-        icon={<SafetyCertificateOutlined />}
-        label="Feature Flags"
-        value={totalFlags}
-        sub={`${known.length} highlighted`}
-        color="#c084fc"
-      />
-    ) : null
-  ].filter(Boolean)
-
-  const tileClass =
-    tiles.length >= 4 ? 'ds-cards-4' : tiles.length === 3 ? 'ds-cards-3' : 'ds-cards-2'
-
-  const identitySpecs: SpecItem[] = [
-    { label: 'Manufacturer', value: display(cpu.manufacturer) },
-    { label: 'Vendor', value: display(cpu.vendor) },
-    { label: 'Socket', value: display(cpu.socket) },
-    { label: 'Brand', value: display(cpu.brand), span: 2, copyable: Boolean(cpu.brand) },
-    { label: 'Family', value: display(cpu.family), mono: true },
-    { label: 'Model', value: display(cpu.model), mono: true },
-    { label: 'Stepping', value: display(cpu.stepping), mono: true },
-    { label: 'Revision', value: display(cpu.revision), mono: true }
-  ]
-
-  // Physical / logical counts live in the header; this is the breakdown only.
-  const topologySpecs: SpecItem[] = [
-    { label: 'Sockets / Packages', value: display(cpu.processors) },
-    ...(hasHybrid
-      ? ([
-          { label: 'Performance Cores', value: display(cpu.performanceCores), color: '#5dd39e' },
-          { label: 'Efficiency Cores', value: display(cpu.efficiencyCores), color: '#ffd666' }
-        ] as SpecItem[])
-      : ([
-          { label: 'Physical Cores', value: display(cpu.physicalCores) },
-          { label: 'Logical Processors', value: display(cpu.cores) }
-        ] as SpecItem[]))
-  ]
-
-  const powerSpecs: SpecItem[] = [
-    { label: 'Min Speed', value: formatGHz(cpu.speedMin) },
-    { label: 'Governor', value: display(cpu.governor) },
-    { label: 'Voltage', value: cpu.voltage ? `${cpu.voltage} V` : 'N/A' }
-  ]
-
-  const hasClockDetail = Boolean(maxClock || cpu.speedMin || cpu.governor || cpu.voltage)
+function LiveActivity({ platform }: { platform: string | undefined }): React.JSX.Element {
+  const live = useLiveStats()
+  const h = useLiveHistory()
+  const power = live?.sensors.cpuPower ?? null
 
   return (
-    <div className="section-container">
-      <PageHeader
-        icon={<ThunderboltOutlined />}
-        title="Processor"
-        subtitle={`${display(cpu.manufacturer)} ${display(cpu.brand)}`}
-        color={ACCENT}
-        stats={[
-          { label: 'Cores', value: display(cpu.physicalCores), color: ACCENT },
-          { label: 'Threads', value: display(cpu.cores), color: '#5dd39e' },
-          { label: 'Base Clock', value: formatGHz(cpu.speed), color: '#ffd666' }
-        ]}
-        extra={
-          <HealthPill status={cpu.virtualization ? 'good' : 'idle'}>
-            {cpu.virtualization ? 'Virtualization On' : 'Virtualization Off'}
-          </HealthPill>
-        }
-      />
-
-      {/* Live load and per-core activity first. */}
-      <CpuLive />
-
-      {tiles.length > 0 ? <div className={tileClass}>{tiles}</div> : null}
-
-      <Section icon={<ApiOutlined />} title="IDENTITY" color={ACCENT}>
-        <GlassCard>
-          <SpecGrid columns={3} items={identitySpecs} />
-        </GlassCard>
-      </Section>
-
-      <Section
-        icon={<ClusterOutlined />}
-        title="CORE TOPOLOGY"
-        color="#5dd39e"
-        extra={<HealthPill status="info">{hasHybrid ? 'Hybrid' : 'Uniform cores'}</HealthPill>}
-      >
-        <GlassCard>
-          <SpecGrid columns={3} items={topologySpecs} />
-        </GlassCard>
-      </Section>
-
-      {hasClockDetail ? (
-        <Section icon={<DashboardOutlined />} title="CLOCKS & POWER" color="#ffd666">
-          <GlassCard>
-            <SpecGrid columns={3} items={powerSpecs} />
-            {maxClock ? (
-              <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <Meter
-                  label="Base clock headroom"
-                  percent={cpu.speed ? Math.min((cpu.speed / maxClock) * 100, 100) : 0}
-                  color={ACCENT}
-                  right={`${formatGHz(cpu.speed)} of ${formatGHz(maxClock)}`}
-                />
-                {cpu.speedMin ? (
-                  <Meter
-                    label="Idle floor"
-                    percent={Math.min((cpu.speedMin / maxClock) * 100, 100)}
-                    color="#8892b0"
-                    right={`${formatGHz(cpu.speedMin)} of ${formatGHz(maxClock)}`}
-                  />
-                ) : null}
-              </div>
-            ) : null}
-          </GlassCard>
-        </Section>
-      ) : null}
-
-      <Section
-        icon={<DatabaseOutlined />}
-        title="CACHE HIERARCHY"
-        color="#ff9d6b"
-        extra={
-          totalCache > 0 ? (
-            <HealthPill status="info">{formatBytes(totalCache)} total</HealthPill>
-          ) : undefined
-        }
-      >
-        {totalCache > 0 ? (
-          <GlassCard className="ds-glow" glow="#ff9d6b">
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {cacheItems.map((c) => (
-                <Meter
-                  key={c.label}
-                  label={c.label}
-                  percent={c.value ? (c.value / totalCache) * 100 : 0}
-                  color={c.color}
-                  right={formatBytes(c.value)}
-                />
-              ))}
-            </div>
-          </GlassCard>
-        ) : (
-          <EmptyHint
-            icon={<DatabaseOutlined />}
-            title="No cache data"
-            description="The processor did not report any cache sizes."
+    <Section title="Activity">
+      <Grid cols={4}>
+        <Panel>
+          <Metric label="Load" value={live ? live.cpuLoad.toFixed(1) : '—'} unit="%" padded />
+        </Panel>
+        <Panel>
+          <Metric
+            label="Clock"
+            value={live?.cpuSpeed ? live.cpuSpeed.toFixed(2) : '—'}
+            unit="GHz"
+            padded
           />
-        )}
-      </Section>
-
-      <Section
-        icon={<ExperimentOutlined />}
-        title="INSTRUCTION SET & FEATURES"
-        color="#c084fc"
-        extra={
-          totalFlags > 0 ? (
-            <HealthPill status="info">
-              {known.length} of {totalFlags} recognised
-            </HealthPill>
-          ) : undefined
-        }
-      >
-        {known.length > 0 || totalFlags > 0 ? (
-          <GlassCard>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-              {known.map((f) => (
-                <span
-                  key={f.key}
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 600,
-                    padding: '4px 10px',
-                    borderRadius: 8,
-                    color: '#c084fc',
-                    background: 'rgba(192,132,252,0.12)',
-                    border: '1px solid rgba(192,132,252,0.28)'
-                  }}
-                >
-                  {f.label}
-                </span>
-              ))}
-              {extraCount > 0 ? (
-                <span
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 600,
-                    padding: '4px 10px',
-                    borderRadius: 8,
-                    color: '#8892b0',
-                    background: 'rgba(136,146,176,0.12)',
-                    border: '1px solid rgba(136,146,176,0.25)'
-                  }}
-                >
-                  +{extraCount} more
-                </span>
-              ) : null}
-            </div>
-          </GlassCard>
-        ) : (
-          <EmptyHint
-            icon={<ExperimentOutlined />}
-            title="No feature flags"
-            description="The processor did not report any instruction-set flags."
+        </Panel>
+        <Panel>
+          <Metric
+            label="Temperature"
+            value={live?.cpuTemp != null ? Math.round(live.cpuTemp) : '—'}
+            unit={live?.cpuTemp != null ? '°C' : undefined}
+            sub={live?.cpuTemp == null ? 'No sensor reading' : undefined}
+            padded
           />
-        )}
-      </Section>
-    </div>
+        </Panel>
+        <Panel>
+          {power != null ? (
+            <Metric label="Package power" value={power.toFixed(1)} unit="W" padded />
+          ) : (
+            <Metric
+              label="Logical cores"
+              value={live ? live.cpuCores.length : '—'}
+              sub="reporting load"
+              padded
+            />
+          )}
+        </Panel>
+      </Grid>
+      <Panel title="Load history" pad>
+        <TimeSeries
+          label="CPU load history"
+          t={h.t}
+          series={[{ label: 'Load', values: h.cpu, color: 'series-1' }]}
+          yMax={100}
+          height={180}
+          format={pct}
+          axisFormat={(v) => `${v.toFixed(0)}%`}
+        />
+      </Panel>
+      <Panel title="Per core" sub="Load on each logical processor" pad>
+        <CoreBars cores={live?.cpuCores ?? []} />
+      </Panel>
+      <Sensors sensors={live?.sensors} platform={platform} />
+    </Section>
   )
 }
 
-export default CPU
+export default function CPU({ info }: { info: StaticInfo }): React.JSX.Element {
+  const cpu = info.cpu
+  const cache = info.cpuCache
+
+  const flags = useMemo(() => {
+    const parts = (cpu?.flags ?? '').trim().split(/\s+/).filter(Boolean)
+    const known: string[] = []
+    const seen = new Set<string>()
+    for (const p of parts) {
+      const label = FLAG_LABELS[p.toLowerCase()]
+      if (label && !seen.has(label)) {
+        seen.add(label)
+        known.push(label)
+      }
+    }
+    const other = parts.filter((p) => !FLAG_LABELS[p.toLowerCase()])
+    return { known, other, total: parts.length }
+  }, [cpu?.flags])
+
+  const hybrid = Boolean(cpu?.performanceCores || cpu?.efficiencyCores)
+  const maxClock = Math.max(cpu?.speed ?? 0, cpu?.speedMax ?? 0)
+  const threadsPerCore =
+    cpu?.physicalCores && cpu.cores ? Math.round(cpu.cores / cpu.physicalCores) : null
+  const cacheTotal = (cache?.l1d ?? 0) + (cache?.l1i ?? 0) + (cache?.l2 ?? 0) + (cache?.l3 ?? 0)
+
+  const coresFact = hybrid
+    ? `${cpu?.performanceCores ?? 0}P + ${cpu?.efficiencyCores ?? 0}E`
+    : String(cpu?.physicalCores ?? '—')
+
+  return (
+    <Page>
+      <Hero
+        title={cpuName(info) || 'Processor'}
+        sub={joinParts(
+          text(cpu?.vendor),
+          cpu?.physicalCores ? plural(cpu.physicalCores, 'core') : null,
+          cpu?.cores ? plural(cpu.cores, 'thread') : null,
+          text(cpu?.socket)
+        )}
+        aside={
+          cpu?.virtualization !== undefined ? (
+            <Badge tone={cpu.virtualization ? 'good' : 'neutral'}>
+              Virtualization {cpu.virtualization ? 'enabled' : 'disabled'}
+            </Badge>
+          ) : null
+        }
+      />
+      <Facts
+        items={[
+          { label: 'Cores', value: coresFact },
+          { label: 'Threads', value: String(cpu?.cores ?? '—') },
+          { label: 'Base clock', value: formatGHz(cpu?.speed) },
+          { label: 'Max clock', value: formatGHz(maxClock) },
+          { label: 'Cache', value: cacheTotal ? formatBytes(cacheTotal) : '—' }
+        ]}
+      />
+
+      <LiveActivity platform={info.osInfo?.platform} />
+
+      <Section title="Specification">
+        <Panel>
+          <Props
+            items={[
+              { label: 'Manufacturer', value: text(cpu?.manufacturer) },
+              { label: 'Brand', value: text(cpu?.brand), copy: true },
+              { label: 'Vendor', value: text(cpu?.vendor) },
+              { label: 'Socket', value: text(cpu?.socket) },
+              { label: 'Family', value: text(cpu?.family), mono: true },
+              { label: 'Model', value: text(cpu?.model), mono: true },
+              { label: 'Stepping', value: text(cpu?.stepping), mono: true },
+              { label: 'Revision', value: text(cpu?.revision), mono: true },
+              { label: 'Minimum clock', value: cpu?.speedMin ? formatGHz(cpu.speedMin) : null },
+              { label: 'Maximum clock', value: maxClock ? formatGHz(maxClock) : null },
+              { label: 'Governor', value: text(cpu?.governor) },
+              { label: 'Voltage', value: cpu?.voltage ? `${cpu.voltage} V` : null },
+              { label: 'Virtualization', value: yesNo(cpu?.virtualization) }
+            ]}
+          />
+        </Panel>
+      </Section>
+
+      <Grid cols={2}>
+        <Section title="Topology">
+          <Panel>
+            <Props
+              cols={1}
+              items={[
+                { label: 'Packages', value: text(cpu?.processors) },
+                { label: 'Physical cores', value: text(cpu?.physicalCores) },
+                { label: 'Logical processors', value: text(cpu?.cores) },
+                { label: 'Performance cores', value: hybrid ? text(cpu?.performanceCores) : null },
+                { label: 'Efficiency cores', value: hybrid ? text(cpu?.efficiencyCores) : null },
+                {
+                  label: 'Threads per core',
+                  value: threadsPerCore ? String(threadsPerCore) : null
+                }
+              ]}
+            />
+          </Panel>
+        </Section>
+        <Section title="Cache">
+          <Panel>
+            <Props
+              cols={1}
+              items={[
+                { label: 'L1 data', value: cache?.l1d ? formatBytes(cache.l1d) : null, keep: true },
+                {
+                  label: 'L1 instruction',
+                  value: cache?.l1i ? formatBytes(cache.l1i) : null,
+                  keep: true
+                },
+                { label: 'L2', value: cache?.l2 ? formatBytes(cache.l2) : null, keep: true },
+                { label: 'L3', value: cache?.l3 ? formatBytes(cache.l3) : null, keep: true }
+              ]}
+            />
+          </Panel>
+        </Section>
+      </Grid>
+
+      {flags.total > 0 ? (
+        <Section title="Instruction set" desc={plural(flags.total, 'flag')}>
+          <Panel pad>
+            <div className="flags">
+              {flags.known.map((f) => (
+                <span className="flag" data-known="true" key={f}>
+                  {f}
+                </span>
+              ))}
+              {flags.other.map((f) => (
+                <span className="flag" key={f}>
+                  {f}
+                </span>
+              ))}
+            </div>
+          </Panel>
+        </Section>
+      ) : null}
+    </Page>
+  )
+}

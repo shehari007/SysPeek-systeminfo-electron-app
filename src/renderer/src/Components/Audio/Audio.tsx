@@ -1,241 +1,118 @@
-import {
-  SoundOutlined,
-  AudioOutlined,
-  CustomerServiceOutlined,
-  ApiOutlined,
-  CheckCircleOutlined,
-  ArrowDownOutlined,
-  ArrowUpOutlined,
-  SwapOutlined
-} from '@ant-design/icons'
 import type { StaticInfo } from '@shared/ipc'
 import type { Systeminformation } from 'systeminformation'
-import {
-  PageHeader,
-  Section,
-  GlassCard,
-  SpecGrid,
-  StatTile,
-  HealthPill,
-  EmptyHint
-} from '../ui/kit'
-import { display } from '../../lib/format'
+import { Badge, Hero, Page, Panel, Props, Section, type Prop } from '../ui/kit'
+import { DataTable, type Column } from '../ui/DataTable'
+import { joinParts, plural, text, yesNo, type Tone } from '../../lib/format'
 
-const ACCENT = '#b37feb'
+type Device = Systeminformation.AudioData
 
-type Health = 'good' | 'warn' | 'bad' | 'info' | 'idle'
+function direction(d: Device): string {
+  const t = (d.type ?? '').toLowerCase()
+  const input = d.in || t.includes('input') || t.includes('microphone')
+  const output = d.out || t.includes('output') || t.includes('speaker')
+  if (input && output) return 'Input and output'
+  if (output) return 'Output'
+  if (input) return 'Input'
+  return '—'
+}
 
-function statusHealth(status?: string): Health {
+function statusTone(status: string | undefined): Tone {
   const s = (status ?? '').toLowerCase()
-  if (s.includes('online') || s.includes('ok') || s.includes('active')) return 'good'
-  if (s.includes('offline') || s.includes('disabled') || s.includes('error')) return 'bad'
-  if (!s) return 'idle'
-  return 'info'
+  if (s.includes('online') || s === 'ok' || s.includes('active')) return 'good'
+  if (s.includes('error') || s.includes('offline') || s.includes('disabled')) return 'bad'
+  return 'neutral'
 }
 
-function directionLabel(device: Systeminformation.AudioData): string {
-  if (device.in && device.out) return 'Input + Output'
-  if (device.out) return 'Output'
-  if (device.in) return 'Input'
-  const t = (device.type ?? '').toLowerCase()
-  if (t.includes('input')) return 'Input'
-  if (t.includes('output')) return 'Output'
-  return 'Unknown'
+const COLUMNS: Column<Device>[] = [
+  {
+    key: 'name',
+    title: 'Device',
+    render: (d) => (
+      <>
+        <span className="cell-strong">{text(d.name) ?? 'Unnamed device'}</span>
+        {d.default ? <span className="cell-sub">· default</span> : null}
+      </>
+    ),
+    tip: (d) => d.name,
+    sort: (a, b) => (a.name || '').localeCompare(b.name || '')
+  },
+  {
+    key: 'dir',
+    title: 'Direction',
+    width: 150,
+    render: (d) => direction(d),
+    sort: (a, b) => direction(a).localeCompare(direction(b))
+  },
+  {
+    key: 'type',
+    title: 'Type',
+    width: 150,
+    render: (d) => <span className="is-muted">{text(d.type) ?? '—'}</span>
+  },
+  {
+    key: 'maker',
+    title: 'Manufacturer',
+    width: 200,
+    render: (d) => <span className="is-muted">{text(d.manufacturer) ?? '—'}</span>,
+    tip: (d) => d.manufacturer
+  },
+  {
+    key: 'status',
+    title: 'Status',
+    width: 120,
+    render: (d) =>
+      text(d.status) ? (
+        <Badge tone={statusTone(d.status)}>{d.status}</Badge>
+      ) : (
+        <span className="is-muted">—</span>
+      )
+  }
+]
+
+function detail(d: Device): React.JSX.Element {
+  const items: Prop[] = [
+    { label: 'Name', value: text(d.name) },
+    { label: 'Manufacturer', value: text(d.manufacturer) },
+    { label: 'Type', value: text(d.type) },
+    { label: 'Direction', value: direction(d) },
+    { label: 'Default device', value: yesNo(d.default) },
+    { label: 'Channel', value: text(d.channel) },
+    { label: 'Revision', value: text(d.revision), mono: true },
+    { label: 'Driver', value: text(d.driver), mono: true, copy: true },
+    { label: 'Device ID', value: text(d.id), mono: true, copy: true, full: true }
+  ]
+  return <Props items={items} />
 }
 
-function DirectionIcon({ device }: { device: Systeminformation.AudioData }): React.JSX.Element {
-  if (device.in && device.out) return <SwapOutlined />
-  if (device.out) return <ArrowUpOutlined />
-  if (device.in) return <ArrowDownOutlined />
-  return <AudioOutlined />
-}
-
-export default function Audio({ siData }: { siData: StaticInfo | null }): React.JSX.Element {
-  const audioDevices = siData?.audio ?? ([] as Systeminformation.AudioData[])
-
-  const total = audioDevices.length
-  const outputs = audioDevices.filter((d) => d.out || (d.type ?? '').toLowerCase().includes('output')).length
-  const inputs = audioDevices.filter((d) => d.in || (d.type ?? '').toLowerCase().includes('input')).length
-  const defaultDevice = audioDevices.find((d) => d.default)
-  const onlineCount = audioDevices.filter((d) => statusHealth(d.status) === 'good').length
-
-  const manufacturers = Array.from(
-    new Set(audioDevices.map((d) => d.manufacturer).filter((m): m is string => !!m && m !== 'N/A'))
-  )
+export default function Audio({ info }: { info: StaticInfo }): React.JSX.Element {
+  const devices = info.audio ?? []
+  const outputs = devices.filter((d) => direction(d).includes('utput')).length
+  const inputs = devices.filter((d) => direction(d).toLowerCase().includes('input')).length
+  const def = devices.find((d) => d.default)
 
   return (
-    <div className="section-container">
-      <PageHeader
-        icon={<SoundOutlined />}
-        title="Audio Devices"
-        subtitle={
-          defaultDevice
-            ? `Default: ${defaultDevice.name || 'Unknown device'}`
-            : 'Sound endpoints, codecs and drivers detected on this system'
-        }
-        color={ACCENT}
-        stats={[
-          { label: 'Devices', value: total, color: ACCENT },
-          { label: 'Outputs', value: outputs, color: '#52c41a' },
-          { label: 'Inputs', value: inputs, color: '#40a9ff' },
-          { label: 'Online', value: `${onlineCount}/${total}`, color: '#faad14' }
-        ]}
+    <Page>
+      <Hero
+        title="Audio"
+        sub={joinParts(
+          plural(devices.length, 'device'),
+          `${outputs} output`,
+          `${inputs} input`,
+          def ? `default: ${def.name}` : null
+        )}
       />
-
-      {total === 0 ? (
-        <Section icon={<SoundOutlined />} title="AUDIO DEVICES" color={ACCENT}>
-          <EmptyHint
-            icon={<SoundOutlined />}
-            title="No audio devices detected"
-            description="No sound cards, codecs or endpoints were reported by the system."
+      <Section title="Devices">
+        <Panel>
+          <DataTable
+            label="Audio devices"
+            rows={devices}
+            columns={COLUMNS}
+            rowKey={(d, i) => `${d.id ?? d.name}-${i}`}
+            detail={detail}
+            empty="No audio devices reported"
           />
-        </Section>
-      ) : (
-        <>
-          <Section icon={<CustomerServiceOutlined />} title="OVERVIEW" color={ACCENT}>
-            <div className="ds-cards-auto">
-              <StatTile
-                icon={<SoundOutlined />}
-                label="Total Devices"
-                value={total}
-                sub={manufacturers.length > 0 ? `${manufacturers.length} vendor(s)` : undefined}
-                color={ACCENT}
-              />
-              <StatTile
-                icon={<ArrowUpOutlined />}
-                label="Playback"
-                value={outputs}
-                sub="Output endpoints"
-                color="#52c41a"
-              />
-              <StatTile
-                icon={<ArrowDownOutlined />}
-                label="Recording"
-                value={inputs}
-                sub="Input endpoints"
-                color="#40a9ff"
-              />
-              <StatTile
-                icon={<CheckCircleOutlined />}
-                label="Online"
-                value={`${onlineCount}/${total}`}
-                sub="Reporting active"
-                color="#faad14"
-              />
-            </div>
-          </Section>
-
-          <Section
-            icon={<AudioOutlined />}
-            title="DEVICE DETAILS"
-            color={ACCENT}
-            extra={<HealthPill status="info">{`${total} device(s)`}</HealthPill>}
-          >
-            <div className="ds-cards-2">
-              {audioDevices.map((device, index) => {
-                const health = statusHealth(device.status)
-                return (
-                  <GlassCard
-                    key={`${device.id ?? 'audio'}-${index}`}
-                    className="ds-glow"
-                    glow={ACCENT}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 12,
-                        marginBottom: 14,
-                        flexWrap: 'wrap'
-                      }}
-                    >
-                      <span style={{ fontSize: 22, color: ACCENT }}>
-                        <DirectionIcon device={device} />
-                      </span>
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div
-                          style={{
-                            fontSize: 15,
-                            fontWeight: 600,
-                            color: 'var(--ds-ink)',
-                            wordBreak: 'break-word'
-                          }}
-                        >
-                          {device.name || 'Unknown Device'}
-                        </div>
-                        <div style={{ fontSize: 12, opacity: 0.7 }}>
-                          {device.manufacturer || 'Unknown manufacturer'}
-                        </div>
-                      </div>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        {device.default && <HealthPill status="good">Default</HealthPill>}
-                        <HealthPill status={health}>{display(device.status)}</HealthPill>
-                      </div>
-                    </div>
-
-                    <SpecGrid
-                      columns={2}
-                      items={[
-                        { label: 'Name', value: display(device.name), span: 2 },
-                        { label: 'Manufacturer', value: display(device.manufacturer) },
-                        { label: 'Type', value: display(device.type) },
-                        { label: 'Direction', value: directionLabel(device) },
-                        { label: 'Channel', value: display(device.channel) },
-                        { label: 'Input Capable', value: display(device.in) },
-                        { label: 'Output Capable', value: display(device.out) },
-                        { label: 'Default Device', value: display(device.default) },
-                        {
-                          label: 'Status',
-                          value: display(device.status),
-                          color:
-                            health === 'good'
-                              ? 'var(--ds-good)'
-                              : health === 'bad'
-                                ? 'var(--ds-bad)'
-                                : undefined
-                        },
-                        {
-                          label: 'Revision',
-                          value: display(device.revision),
-                          mono: true
-                        },
-                        {
-                          label: 'Device ID',
-                          value: display(device.id),
-                          mono: true,
-                          copyable: true
-                        },
-                        {
-                          label: 'Driver',
-                          value: display(device.driver),
-                          mono: true,
-                          copyable: true,
-                          span: 2
-                        }
-                      ]}
-                    />
-
-                    <div style={{ marginTop: 12, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                        <ApiOutlined style={{ color: device.in ? '#40a9ff' : 'var(--ds-ink-3)' }} />
-                        <span style={{ opacity: device.in ? 1 : 0.5 }}>
-                          {device.in ? 'Input available' : 'No input'}
-                        </span>
-                      </span>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                        <SoundOutlined style={{ color: device.out ? '#52c41a' : 'var(--ds-ink-3)' }} />
-                        <span style={{ opacity: device.out ? 1 : 0.5 }}>
-                          {device.out ? 'Output available' : 'No output'}
-                        </span>
-                      </span>
-                    </div>
-                  </GlassCard>
-                )
-              })}
-            </div>
-          </Section>
-        </>
-      )}
-    </div>
+        </Panel>
+      </Section>
+    </Page>
   )
 }

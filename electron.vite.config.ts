@@ -1,43 +1,39 @@
 import { resolve } from 'node:path'
-import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
+import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 
+const shared = resolve('src/shared')
+
 // electron-vite splits the build into three independent bundles: main (Node),
-// preload (sandboxed CJS) and renderer (Chromium). Native/runtime deps stay
-// external in main/preload via externalizeDepsPlugin so they load from
+// preload (sandboxed CJS) and renderer (Chromium). In main and preload, runtime
+// dependencies stay external by default (`build.externalizeDeps`) and load from
 // node_modules at runtime instead of being inlined.
 export default defineConfig({
   main: {
-    resolve: {
-      alias: {
-        '@shared': resolve('src/shared')
-      }
-    },
-    plugins: [externalizeDepsPlugin()]
+    // electron-store 9+ ships as ESM only, so it is a devDependency that gets
+    // bundled into the CommonJS main build (only `dependencies` stay external).
+    // That is simpler and safer than converting the whole main process to ESM,
+    // and it keeps a second copy out of the packaged node_modules.
+    resolve: { alias: { '@shared': shared } }
   },
   preload: {
-    resolve: {
-      alias: {
-        '@shared': resolve('src/shared')
-      }
-    },
-    plugins: [externalizeDepsPlugin()]
+    resolve: { alias: { '@shared': shared } }
   },
   renderer: {
     root: 'src/renderer',
     resolve: {
       alias: {
         '@renderer': resolve('src/renderer/src'),
-        '@shared': resolve('src/shared')
+        '@shared': shared
       }
     },
     plugins: [react()],
     build: {
-      rollupOptions: {
-        input: {
-          index: resolve('src/renderer/index.html'),
-          splash: resolve('src/renderer/splash.html')
-        }
+      // electron-vite leaves the renderer unminified by default. Minifying it
+      // roughly halves the JavaScript Chromium has to parse at every launch.
+      minify: true,
+      rolldownOptions: {
+        input: { index: resolve('src/renderer/index.html') }
       }
     }
   }

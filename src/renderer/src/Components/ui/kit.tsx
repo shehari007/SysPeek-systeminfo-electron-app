@@ -1,414 +1,412 @@
-import type { CSSProperties, ReactNode } from 'react'
-import { Typography, Tooltip } from 'antd'
-
-const { Text } = Typography
-
-/* Shared inline tokens. These live here (not in design-system.css) so this file can be
-   refined without touching class names other pages rely on. */
-const truncate: CSSProperties = {
-  minWidth: 0,
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  whiteSpace: 'nowrap'
-}
-
-const clamp2: CSSProperties = {
-  display: '-webkit-box',
-  WebkitLineClamp: 2,
-  WebkitBoxOrient: 'vertical',
-  overflow: 'hidden',
-  minWidth: 0
-}
-
-/** Pick a column count (max 4) that never leaves a single stranded item on the last row. */
-function balancedColumns(count: number, max = 4): number {
-  if (count <= max) return count
-  for (let c = max; c >= 2; c--) {
-    if (count % c === 0) return c
-  }
-  for (let c = max; c >= 2; c--) {
-    if (count % c !== 1) return c
-  }
-  return max
-}
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Icon, type IconName } from './icons'
+import { NONE, type Tone } from '../../lib/format'
 
 /* -------------------------------------------------------------------------- */
-/* PageHeader: the hero at the top of every detail page                        */
+/* Page scaffolding                                                            */
 /* -------------------------------------------------------------------------- */
 
-export interface HeaderStat {
+export function Page({ children }: { children: ReactNode }): React.JSX.Element {
+  return <div className="page">{children}</div>
+}
+
+interface HeroProps {
+  title: ReactNode
+  sub?: ReactNode
+  aside?: ReactNode
+}
+
+/** The identity line at the top of a page: what this thing is. */
+export function Hero({ title, sub, aside }: HeroProps): React.JSX.Element {
+  return (
+    <header className="hero">
+      <div className="hero-text">
+        <h2 className="hero-title">{title}</h2>
+        {sub ? <p className="hero-sub">{sub}</p> : null}
+      </div>
+      {aside ? <div className="hero-aside">{aside}</div> : null}
+    </header>
+  )
+}
+
+export interface Fact {
   label: string
   value: ReactNode
-  color?: string
 }
 
-interface PageHeaderProps {
-  icon: ReactNode
-  title: string
-  subtitle?: ReactNode
-  color?: string
-  stats?: HeaderStat[]
-  extra?: ReactNode
-}
-
-export function PageHeader({
-  icon,
-  title,
-  subtitle,
-  color = '#7cc4ff',
-  stats,
-  extra
-}: PageHeaderProps): React.JSX.Element {
-  const cols = stats && stats.length > 0 ? balancedColumns(stats.length) : 0
-
+/** A single hairline-divided strip of headline facts. */
+export function Facts({ items }: { items: Fact[] }): React.JSX.Element {
   return (
-    <div className="page-header">
-      <div className="page-header-main" style={{ alignItems: 'center', columnGap: 14 }}>
-        <div
-          className="page-header-icon"
-          style={{
-            background: `${color}1f`,
-            color,
-            border: `1px solid ${color}2e`,
-            boxShadow: `0 6px 18px ${color}14`
-          }}
-          aria-hidden="true"
-        >
-          {icon}
-        </div>
-        <div className="page-header-text" style={{ flex: '1 1 220px', minWidth: 0 }}>
-          <h1 className="page-header-title" style={{ ...truncate, lineHeight: 1.15 }} title={title}>
-            {title}
-          </h1>
-          {subtitle && (
-            <div className="page-header-subtitle" style={{ ...clamp2, lineHeight: 1.4 }}>
-              {subtitle}
-            </div>
-          )}
-        </div>
-        {extra && (
-          <div
-            className="page-header-extra"
-            style={{ marginLeft: 'auto', flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 8 }}
-          >
-            {extra}
-          </div>
-        )}
-      </div>
-      {stats && stats.length > 0 && (
-        <div
-          className={`page-header-stats ph-stats-${cols}`}
-          style={{ alignItems: 'stretch' }}
-        >
-          {stats.map((s, i) => (
-            <div
-              key={i}
-              className="page-header-stat"
-              style={{ minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}
+    <div className="facts">
+      <dl className="facts-row">
+        {items.map((f) => (
+          <div className="fact" key={f.label}>
+            <dt className="fact-label">{f.label}</dt>
+            <dd
+              className="fact-value truncate"
+              title={typeof f.value === 'string' ? f.value : undefined}
             >
-              <span
-                className="page-header-stat-value"
-                style={{ color: s.color, ...truncate, lineHeight: 1.2 }}
-              >
-                {s.value}
-              </span>
-              <span className="page-header-stat-label" style={{ ...truncate }} title={s.label}>
-                {s.label}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
+              {f.value ?? NONE}
+            </dd>
+          </div>
+        ))}
+      </dl>
     </div>
   )
 }
 
-/* -------------------------------------------------------------------------- */
-/* Section + GlassCard                                                         */
-/* -------------------------------------------------------------------------- */
-
 interface SectionProps {
-  icon?: ReactNode
   title: string
-  extra?: ReactNode
-  color?: string
+  desc?: ReactNode
+  aside?: ReactNode
   children: ReactNode
 }
 
-export function Section({ icon, title, extra, color = '#7cc4ff', children }: SectionProps): React.JSX.Element {
+export function Section({ title, desc, aside, children }: SectionProps): React.JSX.Element {
   return (
-    <section className="ds-section" aria-label={title}>
-      <div className="ds-section-head" style={{ minWidth: 0 }}>
-        {icon && (
-          <span className="ds-section-icon" style={{ color }} aria-hidden="true">
-            {icon}
-          </span>
-        )}
-        <span className="ds-section-title" style={{ ...truncate }} title={title}>
-          {title}
-        </span>
-        {extra && (
-          <span
-            className="ds-section-extra"
-            style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 8, flex: '0 0 auto' }}
-          >
-            {extra}
-          </span>
-        )}
+    <section className="section" aria-label={title}>
+      <div className="section-head">
+        <h3 className="section-title">{title}</h3>
+        {desc ? <span className="section-desc">{desc}</span> : null}
+        {aside ? <div className="section-aside">{aside}</div> : null}
       </div>
       {children}
     </section>
   )
 }
 
-interface GlassCardProps {
-  children: ReactNode
+interface PanelProps {
+  title?: ReactNode
+  sub?: ReactNode
+  aside?: ReactNode
+  /** Pad the body. Off for edge-to-edge content such as tables and lists. */
+  pad?: boolean
   className?: string
-  glow?: string
+  style?: CSSProperties
+  children: ReactNode
 }
 
-export function GlassCard({ children, className = '', glow }: GlassCardProps): React.JSX.Element {
+export function Panel({
+  title,
+  sub,
+  aside,
+  pad = false,
+  className,
+  style,
+  children
+}: PanelProps): React.JSX.Element {
   return (
-    <div className={`ds-card ${className}`} style={glow ? { ['--glow' as string]: glow } : undefined}>
+    <div className={`panel panel-clip ${className ?? ''}`} style={style}>
+      {title || aside ? (
+        <div className="panel-head">
+          {title ? <div className="panel-title truncate">{title}</div> : null}
+          {sub ? <div className="panel-sub truncate">{sub}</div> : null}
+          {aside ? <div className="panel-aside">{aside}</div> : null}
+        </div>
+      ) : null}
+      {pad ? <div className="panel-body">{children}</div> : children}
+    </div>
+  )
+}
+
+export function Grid({
+  cols,
+  children
+}: {
+  cols: 2 | 3 | 4 | 'wide-left'
+  children: ReactNode
+}): React.JSX.Element {
+  return <div className={`grid grid-${cols}`}>{children}</div>
+}
+
+/* -------------------------------------------------------------------------- */
+/* Property list                                                               */
+/* -------------------------------------------------------------------------- */
+
+export interface Prop {
+  label: string
+  value: ReactNode
+  mono?: boolean
+  /** Offer a copy button for identifiers. */
+  copy?: boolean
+  hint?: string
+  /** Span every column (long values such as UUIDs and paths). */
+  full?: boolean
+  /** Show the row even when the value is missing. */
+  keep?: boolean
+}
+
+function isEmpty(value: ReactNode): boolean {
+  return value === null || value === undefined || value === '' || value === false
+}
+
+export function CopyButton({ text }: { text: string }): React.JSX.Element {
+  const [copied, setCopied] = useState(false)
+  const timer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+
+  const copy = (): void => {
+    navigator.clipboard
+      .writeText(text)
+      .then(() => {
+        setCopied(true)
+        window.clearTimeout(timer.current)
+        timer.current = window.setTimeout(() => setCopied(false), 1200)
+      })
+      .catch(() => {})
+  }
+
+  return (
+    <button
+      type="button"
+      className="copy-btn"
+      data-copied={copied}
+      onClick={copy}
+      aria-label={copied ? 'Copied' : 'Copy value'}
+      title={copied ? 'Copied' : 'Copy'}
+    >
+      <Icon name={copied ? 'check' : 'copy'} size={13} />
+    </button>
+  )
+}
+
+interface PropsListProps {
+  items: Prop[]
+  cols?: 1 | 2 | 3
+}
+
+/**
+ * The label/value workhorse. Rows without a value are left out unless marked
+ * `keep`, so a page lists what the system reported rather than a wall of
+ * placeholders.
+ */
+export function Props({ items, cols = 2 }: PropsListProps): React.JSX.Element | null {
+  const visible = items.filter((i) => i.keep || !isEmpty(i.value))
+  if (visible.length === 0) return null
+  const effectiveCols = Math.min(cols, visible.length)
+  return (
+    <div className="props">
+      <dl className="props-grid" style={{ ['--cols' as string]: effectiveCols }}>
+        {visible.map((item) => {
+          const empty = isEmpty(item.value)
+          return (
+            <div className="prop" key={item.label} data-span={item.full ? 'full' : undefined}>
+              <dt>
+                {item.label}
+                {item.hint ? (
+                  <span className="prop-hint" title={item.hint}>
+                    {' '}
+                    <Icon name="info" size={12} label={item.hint} />
+                  </span>
+                ) : null}
+              </dt>
+              <dd className={item.mono ? 'mono' : undefined} data-empty={empty}>
+                <span>{empty ? NONE : item.value}</span>
+                {item.copy && !empty && typeof item.value !== 'object' ? (
+                  <CopyButton text={String(item.value)} />
+                ) : null}
+              </dd>
+            </div>
+          )
+        })}
+      </dl>
+    </div>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/* Metrics, meters and composition                                             */
+/* -------------------------------------------------------------------------- */
+
+interface MetricProps {
+  label: ReactNode
+  value: ReactNode
+  unit?: ReactNode
+  sub?: ReactNode
+  aside?: ReactNode
+  /** Chart or key rows rendered under the figure. */
+  children?: ReactNode
+  /** Pad the bottom (when no edge-to-edge chart follows). */
+  padded?: boolean
+}
+
+export function Metric({
+  label,
+  value,
+  unit,
+  sub,
+  aside,
+  children,
+  padded
+}: MetricProps): React.JSX.Element {
+  return (
+    <div className={`metric ${padded ? 'metric-pad' : ''}`}>
+      <div className="metric-head">
+        <span className="truncate">{label}</span>
+        {aside}
+      </div>
+      <div className="metric-value">
+        {value}
+        {unit ? <span className="metric-unit">{unit}</span> : null}
+      </div>
+      {sub !== undefined ? <div className="metric-sub truncate">{sub}</div> : null}
       {children}
     </div>
   )
 }
 
-/* -------------------------------------------------------------------------- */
-/* SpecGrid: the label/value workhorse                                         */
-/* -------------------------------------------------------------------------- */
-
-export interface SpecItem {
-  label: string
-  value: ReactNode
-  mono?: boolean
-  copyable?: boolean
-  color?: string
-  span?: 1 | 2 | 3 | 4
-  hint?: string
-}
-
-export function SpecGrid({ items, columns = 2 }: { items: SpecItem[]; columns?: 2 | 3 | 4 }): React.JSX.Element {
-  return (
-    <div className={`ds-grid ds-grid-${columns}`}>
-      {items.map((item, i) => {
-        const isEmpty =
-          item.value === null ||
-          item.value === undefined ||
-          item.value === '' ||
-          item.value === 'N/A'
-        return (
-          <div
-            key={i}
-            className="ds-cell"
-            style={{
-              gridColumn: item.span ? `span ${item.span}` : undefined,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 2,
-              minWidth: 0
-            }}
-          >
-            <div className="ds-cell-label" style={{ marginBottom: 0, minWidth: 0 }}>
-              <span title={item.label}>{item.label}</span>
-              {item.hint && (
-                <Tooltip title={item.hint}>
-                  <span
-                    className="ds-cell-hint"
-                    tabIndex={0}
-                    role="img"
-                    aria-label={item.hint}
-                    style={{ flex: '0 0 auto' }}
-                  >
-                    <span aria-hidden="true">?</span>
-                  </span>
-                </Tooltip>
-              )}
-            </div>
-            <div
-              className={`ds-cell-value ${item.mono ? 'ds-mono' : ''} ${isEmpty ? 'ds-muted' : ''}`}
-              style={{
-                color: !isEmpty ? item.color : undefined,
-                minWidth: 0,
-                opacity: isEmpty ? 0.72 : undefined,
-                fontWeight: isEmpty ? 500 : undefined
-              }}
-            >
-              {item.copyable && !isEmpty ? (
-                <Text copyable={{ text: String(item.value) }} className="ds-copy">
-                  {item.value}
-                </Text>
-              ) : (
-                item.value ?? 'N/A'
-              )}
-            </div>
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
-/* -------------------------------------------------------------------------- */
-/* StatTile: KPI                                                               */
-/* -------------------------------------------------------------------------- */
-
-interface StatTileProps {
-  icon?: ReactNode
-  label: string
-  value: ReactNode
-  sub?: ReactNode
-  color?: string
-}
-
-export function StatTile({ icon, label, value, sub, color = '#7cc4ff' }: StatTileProps): React.JSX.Element {
-  return (
-    <div
-      className="ds-stat"
-      style={{
-        ['--accent' as string]: color,
-        height: '100%',
-        alignItems: 'flex-start',
-        minWidth: 0
-      }}
-    >
-      {icon && (
-        <div
-          className="ds-stat-icon"
-          style={{
-            background: `${color}1f`,
-            color,
-            border: `1px solid ${color}2b`,
-            alignSelf: 'flex-start'
-          }}
-          aria-hidden="true"
-        >
-          {icon}
-        </div>
-      )}
-      <div
-        className="ds-stat-body"
-        style={{ minWidth: 0, display: 'flex', flexDirection: 'column', flex: '1 1 auto' }}
-      >
-        <div className="ds-stat-value" style={{ color }}>
-          {value}
-        </div>
-        <div className="ds-stat-label" style={{ marginTop: 3 }} title={label}>
-          {label}
-        </div>
-        {sub && (
-          <div className="ds-stat-sub" style={{ marginTop: 'auto', paddingTop: 4, lineHeight: 1.35 }}>
-            {sub}
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
-/* -------------------------------------------------------------------------- */
-/* Meter: labeled linear bar                                                   */
-/* -------------------------------------------------------------------------- */
-
 interface MeterProps {
   label: ReactNode
+  value: ReactNode
   percent: number
-  color?: string
-  right?: ReactNode
-  /** Track thickness in px. Defaults to the design-system value. */
-  height?: number
+  tone?: Tone
+  small?: boolean
 }
 
-export function Meter({ label, percent, color = '#7cc4ff', right, height }: MeterProps): React.JSX.Element {
-  const raw = Number.isFinite(percent) ? percent : 0
-  const clamped = Math.max(0, Math.min(100, raw))
-  const readout = `${clamped.toFixed(0)}%`
-  const ariaLabel = typeof label === 'string' ? label : undefined
-
+export function Meter({ label, value, percent, tone, small }: MeterProps): React.JSX.Element {
+  const p = Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0
   return (
-    <div className="ds-meter" style={{ minWidth: 0 }}>
-      <div className="ds-meter-head" style={{ gap: 10, minWidth: 0 }}>
-        <span className="ds-meter-label" style={{ flex: '1 1 auto', minWidth: 0, lineHeight: 1.35 }}>
-          {label}
-        </span>
-        <span
-          className="ds-meter-right"
-          style={{ color, flex: '0 0 auto', textAlign: 'right', lineHeight: 1.35 }}
-        >
-          {right ?? readout}
-        </span>
+    <div className={small ? 'meter meter-sm' : 'meter'}>
+      <div className="meter-head">
+        <span className="meter-label truncate">{label}</span>
+        <span className="meter-value">{value}</span>
       </div>
       <div
-        className="ds-meter-track"
+        className="meter-track"
         role="meter"
-        aria-label={ariaLabel}
-        aria-valuenow={Math.round(clamped)}
+        aria-label={typeof label === 'string' ? label : undefined}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuetext={readout}
-        style={{
-          height: height ?? undefined,
-          position: 'relative',
-          boxShadow: 'inset 0 0 0 1px rgba(148, 176, 224, 0.08)'
-        }}
+        aria-valuenow={Math.round(p)}
       >
-        <div
-          className="ds-meter-fill"
-          style={{
-            width: `${clamped}%`,
-            background: `linear-gradient(90deg, ${color}cc, ${color})`,
-            boxShadow: clamped > 0 ? `0 0 8px ${color}59` : undefined,
-            minWidth: clamped > 0 ? 3 : 0
-          }}
-        />
+        <div className="meter-fill" data-tone={tone} style={{ width: `${p}%` }} />
       </div>
     </div>
   )
 }
 
-/* -------------------------------------------------------------------------- */
-/* HealthPill + EmptyHint                                                      */
-/* -------------------------------------------------------------------------- */
-
-type Health = 'good' | 'warn' | 'bad' | 'info' | 'idle'
-
-export function HealthPill({ status, children }: { status: Health; children: ReactNode }): React.JSX.Element {
+/** A bare track for table cells. */
+export function MiniBar({ percent, tone }: { percent: number; tone?: Tone }): React.JSX.Element {
+  const p = Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0
   return (
-    <span
-      className={`ds-pill ds-pill-${status}`}
-      data-status={status}
-      style={{ whiteSpace: 'nowrap', lineHeight: 1.5, maxWidth: '100%', overflow: 'hidden' }}
-    >
+    <div className="meter-track" aria-hidden="true">
+      <div className="meter-fill" data-tone={tone} style={{ width: `${p}%` }} />
+    </div>
+  )
+}
+
+export interface Segment {
+  label: string
+  value: number
+  color: string
+  display: string
+}
+
+/** One whole split into parts, with a legend listing each part's size and share. */
+export function SegBar({ parts, total }: { parts: Segment[]; total: number }): React.JSX.Element {
+  const safeTotal = total > 0 ? total : 1
+  return (
+    <div>
+      <div
+        className="segbar"
+        role="img"
+        aria-label={parts.map((p) => `${p.label} ${p.display}`).join(', ')}
+      >
+        {parts.map((p) =>
+          p.value > 0 ? (
+            <div
+              key={p.label}
+              className="seg"
+              title={`${p.label}: ${p.display}`}
+              style={{ flex: `0 0 ${(p.value / safeTotal) * 100}%`, ['--c' as string]: p.color }}
+            />
+          ) : null
+        )}
+      </div>
+      <div className="seg-legend">
+        {parts.map((p) => (
+          <div className="seg-key" key={p.label}>
+            <span className="key-box" style={{ ['--c' as string]: p.color }} />
+            <span>{p.label}</span>
+            <b>{p.display}</b>
+            <span className="pct">{((p.value / safeTotal) * 100).toFixed(0)}%</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+export function KeyRow({
+  color,
+  label,
+  value,
+  box
+}: {
+  color: string
+  label: ReactNode
+  value: ReactNode
+  box?: boolean
+}): React.JSX.Element {
+  return (
+    <div className="key">
+      <span className={box ? 'key-box' : 'key-line'} style={{ ['--c' as string]: color }} />
+      <span className="truncate">{label}</span>
+      <b>{value}</b>
+    </div>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/* Status and feedback                                                         */
+/* -------------------------------------------------------------------------- */
+
+export function Badge({
+  tone = 'neutral',
+  children,
+  title
+}: {
+  tone?: Tone
+  children: ReactNode
+  title?: string
+}): React.JSX.Element {
+  return (
+    <span className="badge" data-tone={tone} title={title}>
+      <span className="badge-dot" aria-hidden="true" />
       {children}
     </span>
   )
 }
 
-export function EmptyHint({
-  icon,
-  title,
-  description
+export function Notice({
+  icon = 'info',
+  children
 }: {
-  icon?: ReactNode
-  title: string
-  description?: string
+  icon?: IconName
+  children: ReactNode
 }): React.JSX.Element {
   return (
-    <div className="ds-empty" role="note" aria-label={title}>
-      {icon && (
-        <div className="ds-empty-icon" aria-hidden="true">
-          {icon}
-        </div>
-      )}
-      <div className="ds-empty-title" style={{ lineHeight: 1.35 }}>
-        {title}
-      </div>
-      {description && (
-        <div className="ds-empty-desc" style={{ lineHeight: 1.5 }}>
-          {description}
-        </div>
-      )}
+    <div className="notice" role="note">
+      <Icon name={icon} size={15} />
+      <div className="notice-body">{children}</div>
+    </div>
+  )
+}
+
+export function Empty({ title, desc }: { title: string; desc?: string }): React.JSX.Element {
+  return (
+    <div className="empty" role="note">
+      <div className="empty-title">{title}</div>
+      {desc ? <div className="empty-desc">{desc}</div> : null}
+    </div>
+  )
+}
+
+export function Loading({ label = 'Loading…' }: { label?: string }): React.JSX.Element {
+  return (
+    <div className="loading" role="status">
+      <span className="spinner" aria-hidden="true" />
+      {label}
     </div>
   )
 }

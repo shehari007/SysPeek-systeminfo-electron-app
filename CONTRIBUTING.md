@@ -4,15 +4,15 @@ Thanks for your interest in improving SysPeek. This guide covers local setup and
 
 ## Prerequisites
 
-- Node 20.19 or newer (Node 22 recommended)
+- Node 22.12 or newer
 - npm
 - Git
 
 ## Setup
 
 ```bash
-git clone https://github.com/shehari007/SysPeek-hwinfo-react-electron-app.git
-cd SysPeek-hwinfo-react-electron-app
+git clone https://github.com/shehari007/SysPeek-systeminfo-electron-app.git
+cd SysPeek-systeminfo-electron-app
 npm install
 npm run dev
 ```

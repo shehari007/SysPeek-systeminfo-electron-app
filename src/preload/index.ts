@@ -13,13 +13,15 @@ const sysapi: SysApi = {
   getStatic: () => ipcRenderer.invoke(CH.sysStatic),
   getDynamic: () => ipcRenderer.invoke(CH.sysDynamic),
   getProcesses: () => ipcRenderer.invoke(CH.sysProcesses),
+  getWifiNetworks: (rescan?: boolean) => ipcRenderer.invoke(CH.sysWifi, rescan === true),
+  getVersions: () => ipcRenderer.invoke(CH.sysVersions),
+  getBattery: () => ipcRenderer.invoke(CH.sysBattery),
   getMeta: () => ipcRenderer.invoke(CH.meta),
   getSettings: () => ipcRenderer.invoke(CH.settingsGet),
   setSettings: (patch: Partial<AppSettings>) => ipcRenderer.invoke(CH.settingsSet, patch),
   openExternal: (url: string) => ipcRenderer.invoke(CH.openExternal, url),
   exportReport: () => ipcRenderer.invoke(CH.reportExport),
   relaunchAsAdmin: () => ipcRenderer.invoke(CH.relaunchAdmin),
-  notifyLoaded: () => ipcRenderer.send(CH.splashDone),
   onStats: (callback) => subscribe(CH.statsUpdate, callback),
   onSettingsChange: (callback) => subscribe(CH.settingsChanged, callback),
   onOpenSettings: (callback) => subscribe(CH.openSettings, () => callback())
@@ -32,11 +34,9 @@ const updater: UpdaterApi = {
   onStatus: (callback) => subscribe(CH.updateStatus, callback)
 }
 
-if (process.contextIsolated) {
-  contextBridge.exposeInMainWorld('sysapi', sysapi)
-  contextBridge.exposeInMainWorld('updater', updater)
-} else {
-  // Fallback for the unlikely case contextIsolation is disabled.
-  ;(globalThis as unknown as { sysapi: SysApi }).sysapi = sysapi
-  ;(globalThis as unknown as { updater: UpdaterApi }).updater = updater
-}
+// Every window that loads this preload runs with contextIsolation and the
+// sandbox enabled (see main/index.ts), so the bridge is the only way in. The
+// preload deliberately uses nothing beyond `electron` itself: since Electron 45 a
+// sandboxed preload no longer gets Node shims such as Buffer or timers.
+contextBridge.exposeInMainWorld('sysapi', sysapi)
+contextBridge.exposeInMainWorld('updater', updater)

@@ -2,8 +2,8 @@
   <a href="https://choosealicense.com/licenses/mit/">
     <img src="https://img.shields.io/badge/LICENSE-MIT-blue?style=flat-square" alt="MIT License">
   </a>
-  <img src="https://img.shields.io/badge/version-2.0.0-brightgreen?style=flat-square" alt="Version 2.0.0">
-  <img src="https://img.shields.io/badge/Electron-43-47848F?style=flat-square&logo=electron&logoColor=white" alt="Electron 43">
+  <img src="https://img.shields.io/badge/version-2.1.0-brightgreen?style=flat-square" alt="Version 2.1.0">
+  <img src="https://img.shields.io/badge/Electron-45-47848F?style=flat-square&logo=electron&logoColor=white" alt="Electron 45">
   <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 19">
   <img src="https://img.shields.io/badge/TypeScript-6-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 6">
 </div>
@@ -11,7 +11,7 @@
 <br/>
 
 <div align="center">
-  <img src="https://github.com/shehari007/SysPeek-hwinfo-react-electron-app/blob/main/resources/icon.png?raw=true" height="220px" width="220px" alt="SysPeek logo">
+  <img src="https://github.com/shehari007/SysPeek-systeminfo-electron-app/blob/main/resources/icon.png?raw=true" height="220px" width="220px" alt="SysPeek logo">
 </div>
 
 # SysPeek System Information Viewer
@@ -20,22 +20,22 @@ SysPeek is a modern, secure, cross platform desktop app for inspecting and monit
 
 ## What is new in v2.0.0
 
-Version 2 keeps the glassmorphism dashboard people liked and rebuilds everything under it.
+Version 2 rebuilds everything under the interface, and the interface itself has since been redesigned as a quiet, information-first instrument: graphite surfaces, hairline structure, tabular numbers, sortable tables and streaming charts, in dark and light themes.
 
 - **New build system.** Create React App is replaced by [electron-vite](https://electron-vite.org/), giving instant hot reload for both the UI and the main process.
 - **Hardened security model.** The renderer no longer touches Node. `systeminformation` runs only in the main process, and the UI talks to it through a locked down, context isolated, sandboxed preload bridge.
 - **Full TypeScript.** The main process, the preload bridge, and every React component are typed, with a single shared IPC contract.
 - **Automatic updates.** Built in updater backed by GitHub releases, with an in app "download and restart" flow and a verified release process that checks every installer against its update manifest before publishing.
 - **Live history charts, a system tray, threshold notifications, a settings panel, theme and accent options, report export, and opt in elevated access.**
-- **Latest dependencies.** Electron 43, React 19, Ant Design 6, systeminformation 5, Vite 7, TypeScript 6.
+- **Latest dependencies.** Electron 45, React 19, systeminformation 5.33, Vite 8, TypeScript 6.
 
 ## Tech Stack
 
 | Layer | Technology |
 | --- | --- |
-| Desktop shell | Electron 43 |
-| Build tooling | electron-vite 5, Vite 7 |
-| UI | React 19, Ant Design 6, uPlot |
+| Desktop shell | Electron 45 |
+| Build tooling | electron-vite 6, Vite 8 (Rolldown) |
+| UI | React 19, uPlot, a small in-house component set (no UI framework) |
 | Language | TypeScript 6 |
 | System data | [systeminformation](https://systeminformation.io/) 5 |
 | Packaging and updates | electron-builder 26, electron-updater 6 |
@@ -43,12 +43,12 @@ Version 2 keeps the glassmorphism dashboard people liked and rebuilds everything
 
 ## Features
 
-- Live Task Manager style dashboard: CPU, memory, disk I/O, network, uptime, per core load, and streaming history charts
-- Detailed pages for System, CPU, Memory, Graphics, Display, Storage, Network, WiFi, Battery, OS, Audio, Bluetooth, Printers, and USB
-- Process explorer with search, sorting, and resource usage
+- Live overview: CPU, memory, disk and network throughput with streaming charts, per core load, memory composition and volume usage
+- Detailed pages for System, Processor, Memory, Graphics, Displays (with a desktop arrangement diagram), Storage (SMART and NVMe wear), Battery, Network, Wi-Fi, Audio, Bluetooth, USB, Printers and the Operating System
+- Process explorer with filtering, sorting and pause
 - System tray with live CPU and memory readout, plus quick actions
 - Desktop notifications when CPU temperature, CPU load, memory, or disk usage cross configurable thresholds
-- Settings panel: theme (dark or light), accent color, refresh interval, tray behavior, launch at startup, and alert thresholds
+- Settings: theme (dark or light), accent color, refresh interval, tray behavior, launch at startup, and alert thresholds
 - Export a full JSON report of the machine at any time
 - Automatic updates from GitHub releases with an in app restart prompt
 - Optional "Relaunch as Administrator" on Windows to expose sensor data that requires elevation
@@ -57,9 +57,9 @@ Version 2 keeps the glassmorphism dashboard people liked and rebuilds everything
 ## Screenshots
 
 <div align="center">
-  <img src="./screenshots/1.png" alt="SysPeek dashboard" width="100%">
+  <img src="./screenshots/1.png" alt="SysPeek overview" width="100%">
   <br>
-  <em>Live dashboard with system pulse, KPI row, and streaming history charts</em>
+  <em>Overview: live CPU, memory, network and disk with streaming charts, per core load, memory composition and volumes</em>
 </div>
 
 <br/>
@@ -70,36 +70,58 @@ Version 2 keeps the glassmorphism dashboard people liked and rebuilds everything
       <td align="center" width="50%">
         <img src="./screenshots/3.png" alt="Processor page" width="100%">
         <br>
-        <em>Processor: topology, clocks, cache, and parsed instruction sets</em>
+        <em>Processor: live load history, per core load, specification and cache</em>
       </td>
       <td align="center" width="50%">
-        <img src="./screenshots/4.png" alt="Storage page" width="100%">
+        <img src="./screenshots/2.png" alt="Processes page" width="100%">
         <br>
-        <em>Storage: SMART health and NVMe wear telemetry</em>
+        <em>Processes: filter, sort and pause the busiest processes</em>
       </td>
     </tr>
     <tr>
       <td align="center" width="50%">
-        <img src="./screenshots/5.png" alt="System information page" width="100%">
-        <br>
-        <em>System: identity, BIOS features, motherboard, and chassis</em>
-      </td>
-      <td align="center" width="50%">
         <img src="./screenshots/6.png" alt="Memory page" width="100%">
         <br>
-        <em>Memory: usage breakdown and per-module details</em>
+        <em>Memory: usage history, composition and installed modules</em>
+      </td>
+      <td align="center" width="50%">
+        <img src="./screenshots/4.png" alt="Storage page" width="100%">
+        <br>
+        <em>Storage: throughput, volumes and drive health</em>
+      </td>
+    </tr>
+    <tr>
+      <td align="center" width="50%">
+        <img src="./screenshots/8.png" alt="Network page" width="100%">
+        <br>
+        <em>Network: throughput and every interface with its addressing</em>
+      </td>
+      <td align="center" width="50%">
+        <img src="./screenshots/5.png" alt="System page" width="100%">
+        <br>
+        <em>System: machine, motherboard, firmware and enclosure</em>
       </td>
     </tr>
   </table>
 </div>
 
+<br/>
+
+<div align="center">
+  <img src="./screenshots/7.png" alt="SysPeek in the light theme" width="100%">
+  <br>
+  <em>Light theme</em>
+</div>
+
+<sub>Serial numbers, UUIDs, addresses and the host name in these screenshots are replaced with placeholders.</sub>
+
 ## Getting Started
 
-Prerequisites: Node 20.19 or newer (Node 22 recommended) and npm.
+Prerequisites: Node 22.12 or newer and npm. Electron 45 downloads its binary the first time it runs rather than during `npm install`.
 
 ```bash
-git clone https://github.com/shehari007/SysPeek-hwinfo-react-electron-app.git
-cd SysPeek-hwinfo-react-electron-app
+git clone https://github.com/shehari007/SysPeek-systeminfo-electron-app.git
+cd SysPeek-systeminfo-electron-app
 npm install
 npm run dev
 ```
@@ -126,8 +148,12 @@ Installers are produced by electron-builder and land in the `release/` folder.
 ```bash
 npm run build:win     # Windows installer (.exe)
 npm run build:linux   # Linux AppImage and .deb
-npm run build:mac     # macOS .dmg and .zip
+npm run build:mac     # macOS .dmg and .zip for Apple silicon (arm64)
 ```
+
+### Installing on macOS
+
+The macOS build is ad-hoc signed, not signed with an Apple Developer ID, so the first launch of a downloaded copy shows "SysPeek can't be opened because Apple cannot check it for malicious software". Right-click (or Control-click) SysPeek in Applications and choose **Open**, or allow it under **System Settings > Privacy & Security**. You only need to do this once.
 
 ## Automatic updates
 
@@ -162,8 +188,9 @@ src/
   shared/      IPC channel names and shared TypeScript types
   renderer/    React UI (Vite root)
     src/
-      Components/   Dashboard, detail pages, settings, charts, updates
-      lib/          Renderer side access to the preload bridge
+      Components/   Pages, layout (sidebar, toolbar, status bar), charts, ui kit
+      lib/          Live data store, formatting, theme and preload access
+      styles/       Design tokens and stylesheets
 ```
 
 ## Architecture and contributing
@@ -173,6 +200,12 @@ Development setup, the IPC contract, and coding conventions live in [CONTRIBUTIN
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md).
+
+## Credits
+
+- **Powered by [Systronium Technologies](https://systronium.com).** SysPeek is designed, built and maintained by Systronium Technologies.
+- **Hardware data by [systeminformation](https://systeminformation.io)**, the open source library by Sebastian Hildebrandt (MIT), which does the heavy lifting of reading hardware, sensors and the operating system.
+- Built with [Electron](https://www.electronjs.org/), [React](https://react.dev/) and [uPlot](https://github.com/leeoniya/uPlot).
 
 ## License
 

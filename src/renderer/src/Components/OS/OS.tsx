@@ -1,244 +1,147 @@
-import { useMemo } from 'react';
-import {
-  DesktopOutlined,
-  CloudServerOutlined,
-  KeyOutlined,
-  AppstoreOutlined,
-  ApiOutlined,
-  SafetyCertificateOutlined,
-  BranchesOutlined,
-  DeploymentUnitOutlined,
-  GlobalOutlined,
-} from '@ant-design/icons';
-import type { StaticInfo } from '@shared/ipc';
-import type { Systeminformation } from 'systeminformation';
-import {
-  PageHeader,
-  Section,
-  GlassCard,
-  SpecGrid,
-  HealthPill,
-  EmptyHint,
-} from '../ui/kit';
-import { display } from '../../lib/format';
+import { useEffect, useState } from 'react'
+import type { StaticInfo, ToolVersions } from '@shared/ipc'
+import { sysapi } from '../../lib/api'
+import { Empty, Facts, Hero, Loading, Page, Panel, Props, Section } from '../ui/kit'
+import { DataTable, type Column } from '../ui/DataTable'
+import { joinParts, plural, text, words, yesNo } from '../../lib/format'
 
-const ACCENT = '#5dd39e';
-
-function hasAny(...values: unknown[]): boolean {
-  return values.some((v) => v !== null && v !== undefined && v !== '' && v !== -1);
+interface Tool {
+  name: string
+  version: string
 }
 
-export default function OS({ siData }: { siData: StaticInfo | null }): React.JSX.Element {
-  const osInfo = siData?.osInfo ?? ({} as Systeminformation.OsData);
-  const uuid = siData?.uuid ?? ({} as Systeminformation.UuidData);
-  const versions = siData?.versions ?? ({} as Systeminformation.VersionData);
-  const macs = uuid.macs ?? [];
+const TOOL_COLUMNS: Column<Tool>[] = [
+  {
+    key: 'name',
+    title: 'Tool',
+    render: (t) => <span className="cell-strong">{t.name}</span>,
+    sort: (a, b) => a.name.localeCompare(b.name)
+  },
+  {
+    key: 'version',
+    title: 'Version',
+    width: '40%',
+    render: (t) => <span className="mono">{t.version}</span>
+  }
+]
 
-  const versionsList = useMemo(
-    () =>
-      Object.entries(versions)
-        .filter(([, v]) => v !== null && v !== undefined && v !== '')
-        .map(([name, version]) => ({ name, version: String(version) })),
-    [versions],
-  );
+/** Installed runtimes and developer tools. Probing them takes a few seconds, so
+ *  it runs when this page opens instead of at launch. */
+function Tools(): React.JSX.Element {
+  const [tools, setTools] = useState<Tool[] | null>(null)
+  const [failed, setFailed] = useState(false)
 
-  const uefiStatus = osInfo.uefi === true ? 'good' : osInfo.uefi === false ? 'info' : 'idle';
-  const uefiLabel =
-    osInfo.uefi === true ? 'UEFI Boot' : osInfo.uefi === false ? 'Legacy BIOS' : 'Firmware Unknown';
-
-  const hypervisorStatus =
-    osInfo.hypervizor === true ? 'warn' : osInfo.hypervizor === false ? 'good' : 'idle';
-  const hypervisorLabel =
-    osInfo.hypervizor === true
-      ? 'Hypervisor Present'
-      : osInfo.hypervizor === false
-        ? 'Bare Metal'
-        : 'Hypervisor Unknown';
-
-  const remoteStatus =
-    osInfo.remoteSession === true ? 'info' : osInfo.remoteSession === false ? 'good' : 'idle';
-  const remoteLabel =
-    osInfo.remoteSession === true
-      ? 'Remote Session'
-      : osInfo.remoteSession === false
-        ? 'Local Session'
-        : 'Session Unknown';
-
-  const hasHost = hasAny(osInfo.hostname, osInfo.fqdn, osInfo.serial, osInfo.codepage);
-  const hasPlatform = hasAny(osInfo.platform, osInfo.codename, osInfo.servicepack);
-  const hasIdentifiers = hasAny(uuid.os, uuid.hardware, osInfo.logofile) || macs.length > 0;
+  useEffect(() => {
+    let active = true
+    sysapi
+      .getVersions()
+      .then((v: ToolVersions) => {
+        if (!active) return
+        setTools(
+          Object.entries(v)
+            .filter(([, version]) => typeof version === 'string' && version.trim() !== '')
+            .map(([name, version]) => ({ name, version: String(version) }))
+        )
+      })
+      .catch(() => {
+        if (active) setFailed(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   return (
-    <div className="section-container">
-      <PageHeader
-        icon={<DesktopOutlined />}
-        title="Operating System"
-        subtitle={
-          <>
-            {display(osInfo.distro)} {display(osInfo.release)}
-          </>
-        }
-        color={ACCENT}
-        extra={
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <HealthPill status={uefiStatus}>{uefiLabel}</HealthPill>
-            <HealthPill status={hypervisorStatus}>{hypervisorLabel}</HealthPill>
-            <HealthPill status={remoteStatus}>{remoteLabel}</HealthPill>
-          </div>
-        }
-        stats={[
-          { label: 'Architecture', value: display(osInfo.arch) },
-          { label: 'Kernel', value: display(osInfo.kernel), color: ACCENT },
-          { label: 'Build', value: display(osInfo.build) },
-          { label: 'Tools Detected', value: versionsList.length, color: '#7cc4ff' },
-        ]}
-      />
-
-      <Section icon={<CloudServerOutlined />} title="HOST IDENTITY" color={ACCENT}>
-        {hasHost ? (
-          <SpecGrid
-            columns={2}
-            items={[
-              { label: 'Hostname', value: display(osInfo.hostname), mono: true, copyable: true },
-              { label: 'FQDN', value: display(osInfo.fqdn), mono: true, copyable: true },
-              {
-                label: 'Serial Number',
-                value: display(osInfo.serial),
-                mono: true,
-                copyable: true,
-              },
-              { label: 'Code Page', value: display(osInfo.codepage), mono: true },
-            ]}
-          />
+    <Section
+      title="Runtimes and tools"
+      desc={tools ? plural(tools.length, 'tool') + ' found' : undefined}
+    >
+      <Panel>
+        {failed ? (
+          <Empty title="Tool versions could not be read" />
+        ) : tools === null ? (
+          <Loading label="Looking for installed tools…" />
         ) : (
-          <EmptyHint
-            icon={<CloudServerOutlined />}
-            title="No host identity reported"
-            description="This system did not expose a hostname, FQDN or serial number."
+          <DataTable
+            label="Runtimes and tools"
+            rows={tools}
+            columns={TOOL_COLUMNS}
+            rowKey={(t) => t.name}
+            defaultSort={{ key: 'name', dir: 'asc' }}
+            empty="No runtimes or developer tools found"
           />
         )}
-      </Section>
-
-      <Section icon={<DesktopOutlined />} title="PLATFORM DETAILS" color="#7cc4ff">
-        {hasPlatform ? (
-          <SpecGrid
-            columns={3}
-            items={[
-              { label: 'Platform', value: display(osInfo.platform) },
-              { label: 'Codename', value: display(osInfo.codename) },
-              { label: 'Service Pack', value: display(osInfo.servicepack) },
-            ]}
-          />
-        ) : (
-          <EmptyHint
-            icon={<DesktopOutlined />}
-            title="No platform details"
-            description="No platform, codename or service pack information was reported."
-          />
-        )}
-      </Section>
-
-      <Section icon={<AppstoreOutlined />} title="RUNTIME & TOOLS" color="#c9a6ff">
-        {versionsList.length > 0 ? (
-          <div className="ds-cards-auto">
-            {versionsList.map((item) => (
-              <GlassCard key={item.name}>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                    {toolIcon(item.name)}
-                    <span
-                      style={{
-                        fontWeight: 600,
-                        color: '#e5eefb',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {item.name}
-                    </span>
-                  </div>
-                  <span
-                    style={{
-                      fontFamily: 'var(--mono, monospace)',
-                      color: ACCENT,
-                      fontWeight: 600,
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {item.version}
-                  </span>
-                </div>
-              </GlassCard>
-            ))}
-          </div>
-        ) : (
-          <EmptyHint
-            icon={<AppstoreOutlined />}
-            title="No tools detected"
-            description="No runtime or developer tool versions were reported for this system."
-          />
-        )}
-      </Section>
-
-      <Section
-        icon={<KeyOutlined />}
-        title="IDENTIFIERS"
-        color={ACCENT}
-        extra={
-          <HealthPill status={macs.length > 0 ? 'good' : 'idle'}>
-            {macs.length} MAC {macs.length === 1 ? 'address' : 'addresses'}
-          </HealthPill>
-        }
-      >
-        {hasIdentifiers ? (
-          <SpecGrid
-            columns={2}
-            items={[
-              { label: 'OS UUID', value: display(uuid.os), mono: true, copyable: true, span: 2 },
-              {
-                label: 'Hardware UUID',
-                value: display(uuid.hardware),
-                mono: true,
-                copyable: true,
-                span: 2,
-              },
-              ...macs.map((mac, i) => ({
-                label: `MAC ${i + 1}`,
-                value: display(mac),
-                mono: true,
-                copyable: true,
-              })),
-              { label: 'Logo File', value: display(osInfo.logofile), mono: true, span: 2 },
-            ]}
-          />
-        ) : (
-          <EmptyHint
-            icon={<ApiOutlined />}
-            title="No identifiers reported"
-            description="No UUIDs or physical network adapter addresses were exposed by this system."
-          />
-        )}
-      </Section>
-    </div>
-  );
+      </Panel>
+    </Section>
+  )
 }
 
-function toolIcon(name: string): React.JSX.Element {
-  const key = name.toLowerCase();
-  const style = { color: ACCENT };
-  if (key.includes('openssl')) return <SafetyCertificateOutlined style={style} />;
-  if (key.includes('git')) return <BranchesOutlined style={style} />;
-  if (key.includes('docker') || key.includes('virtualbox'))
-    return <DeploymentUnitOutlined style={style} />;
-  if (key.includes('nginx') || key.includes('php') || key.includes('node'))
-    return <GlobalOutlined style={style} />;
-  return <AppstoreOutlined style={style} />;
+export default function OS({ info }: { info: StaticInfo }): React.JSX.Element {
+  const os = info.osInfo
+  const uuid = info.uuid
+  const macs = uuid?.macs ?? []
+
+  return (
+    <Page>
+      <Hero
+        title={words(text(os?.distro), text(os?.release)) || 'Operating system'}
+        sub={joinParts(
+          text(os?.codename),
+          os?.kernel ? `kernel ${os.kernel}` : null,
+          text(os?.arch)
+        )}
+      />
+      <Facts
+        items={[
+          { label: 'Architecture', value: text(os?.arch) ?? '—' },
+          { label: 'Build', value: text(os?.build) ?? '—' },
+          {
+            label: 'Boot',
+            value: os?.uefi === true ? 'UEFI' : os?.uefi === false ? 'Legacy BIOS' : '—'
+          },
+          { label: 'Session', value: os?.remoteSession ? 'Remote' : 'Local' }
+        ]}
+      />
+      <Section title="System">
+        <Panel>
+          <Props
+            items={[
+              { label: 'Hostname', value: text(os?.hostname), mono: true, copy: true },
+              { label: 'Fully qualified name', value: text(os?.fqdn), mono: true, copy: true },
+              { label: 'Platform', value: text(os?.platform) },
+              { label: 'Distribution', value: text(os?.distro) },
+              { label: 'Release', value: text(os?.release) },
+              { label: 'Codename', value: text(os?.codename) },
+              { label: 'Kernel', value: text(os?.kernel), mono: true },
+              { label: 'Build', value: text(os?.build), mono: true },
+              { label: 'Service pack', value: text(os?.servicepack) },
+              { label: 'Code page', value: text(os?.codepage), mono: true },
+              { label: 'UEFI boot', value: yesNo(os?.uefi) },
+              { label: 'Hypervisor present', value: yesNo(os?.hypervizor) },
+              { label: 'Remote session', value: yesNo(os?.remoteSession) },
+              { label: 'Serial', value: text(os?.serial), mono: true, copy: true }
+            ]}
+          />
+        </Panel>
+      </Section>
+      <Section title="Identifiers">
+        <Panel>
+          <Props
+            cols={1}
+            items={[
+              { label: 'OS UUID', value: text(uuid?.os), mono: true, copy: true },
+              { label: 'Hardware UUID', value: text(uuid?.hardware), mono: true, copy: true },
+              ...macs.map((mac, i) => ({
+                label: macs.length > 1 ? `MAC address ${i + 1}` : 'MAC address',
+                value: text(mac),
+                mono: true,
+                copy: true
+              }))
+            ]}
+          />
+        </Panel>
+      </Section>
+      <Tools />
+    </Page>
+  )
 }

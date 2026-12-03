@@ -7,7 +7,7 @@ SysPeek is split into three isolated parts that electron-vite builds independent
 ```text
 +-------------------+        contextBridge         +----------------------+
 |   Renderer (UI)   |  <------------------------>  |   Preload (bridge)   |
-|  React + antd     |     window.sysapi / updater  |  whitelisted funcs   |
+|  React + uPlot    |     window.sysapi / updater  |  whitelisted funcs   |
 +-------------------+                              +----------+-----------+
                                                               | ipcRenderer.invoke / on
                                                               v
@@ -24,9 +24,10 @@ The renderer never touches Node. It calls typed functions on `window.sysapi` and
 
 ### Main (`src/main`)
 
-- `index.ts` owns the app lifecycle: it creates the splash and main windows with the secure `webPreferences`, applies the Content Security Policy, locks down navigation, registers IPC handlers, runs the single consolidated polling loop, and wires the tray, menu, and updater.
-- `sysinfo.ts` gathers data with `systeminformation`. `getStatic` returns the one time hardware inventory (cached). `getDynamic` returns the live snapshot that gets pushed to the UI. `getProcesses` returns the sorted process list.
-- `store.ts` persists settings and window bounds with electron-store.
+- `index.ts` owns the app lifecycle: it creates the main window with the secure `webPreferences` and shows it as soon as it has painted (there is no splash screen; data streams in behind the UI), applies the Content Security Policy, locks down navigation, registers IPC handlers, runs the single consolidated polling loop, and wires the tray, menu, and updater.
+- `sysinfo.ts` gathers data with `systeminformation`. `getStatic` returns the one time hardware inventory (cached). The two slow probes, the Wi-Fi scan and the tool version sweep, are not part of it: `getWifiNetworks` and `getVersions` run when their page opens. `getDynamic` returns the live snapshot that gets pushed to the UI; values that change slowly (CPU identity, volume usage, temperature) are cached so each tick only pays for what moves. `getProcesses` returns the sorted process list and `getBattery` re-reads charge state.
+- `perfcounters.ts` streams Windows performance counters through `typeperf` for the live CPU clock and disk throughput, which systeminformation cannot read there. `sensors.ts` is the Windows sensor bridge (LibreHardwareMonitor, ACPI).
+- `store.ts` persists settings and window bounds with electron-store (ESM only since v9, so it is bundled into the CommonJS main build). Settings patches from the renderer are sanitized before they are stored.
 - `updater.ts` wires electron-updater events to the renderer and exposes check and install actions.
 - `tray.ts`, `menu.ts`, and `elevate.ts` handle the tray icon, the application menu, and the Windows elevation relaunch.
 
@@ -41,8 +42,11 @@ The renderer never touches Node. It calls typed functions on `window.sysapi` and
 
 ### Renderer (`src/renderer`)
 
-- `src/App.tsx` bootstraps settings, metadata, and the static inventory, subscribes to the live stats stream, and renders the shell, navigation, footer, settings panel, and update banner.
-- `src/Components` contains the dashboard (`TaskManager`), the detail pages, the settings panel, the charts, and the update banner.
+- `src/App.tsx` bootstraps settings, metadata, and the static inventory, and renders the shell (sidebar, toolbar, status bar, update banner, toasts) and the current page. Navigation is defined once in `src/nav.ts`.
+- `src/Components/ui` is the design system: `kit.tsx` (page, sections, panels, property lists, metrics, meters, badges), `controls.tsx` (buttons, switch, select, segmented, range, search), `DataTable.tsx` (sortable tables with expandable detail rows) and `icons.tsx` (the icon set and brand mark). There is no third-party UI framework.
+- `src/Components/Charts/TimeSeries.tsx` wraps uPlot directly. Charts are built once per theme and only receive `setData` on each tick.
+- `src/styles` holds the design tokens (`tokens.css`) and the stylesheets. Colors for data series were validated for color vision deficiency and contrast in both themes.
+- `src/lib/live.ts` keeps the latest sample and a rolling history in a module store, so charts keep their history across page changes and only live components re-render on a tick.
 - `src/lib/api.ts` re-exports the preload bridge so components import `sysapi` and `updater` from one place.
 
 ## Data flow

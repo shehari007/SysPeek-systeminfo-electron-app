@@ -1,4 +1,4 @@
 provider: github
 owner: shehari007
-repo: SysPeek-hwinfo-react-electron-app
+repo: SysPeek-systeminfo-electron-app
 updaterCacheDirName: syspeek-updater

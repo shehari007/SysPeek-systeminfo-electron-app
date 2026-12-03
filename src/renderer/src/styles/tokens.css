@@ -1,0 +1,121 @@
+/*
+ * SysPeek design tokens.
+ *
+ * Graphite surfaces, hairline structure and one interactive accent. Color is
+ * reserved for meaning: the accent marks what is selected or actionable, the
+ * series colors identify data, and the status colors report state. Everything
+ * else is a step on the neutral ramp.
+ *
+ * The accent is user configurable and set at runtime on <html> as --accent.
+ */
+
+:root {
+  --font-ui:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI',
+    system-ui, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono:
+    ui-monospace, 'SF Mono', 'Cascadia Mono', 'Cascadia Code', Menlo, Consolas, 'Liberation Mono',
+    monospace;
+
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 15px;
+  --fs-xl: 20px;
+  --fs-metric: 26px;
+
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 8px;
+
+  --sidebar-w: 220px;
+  --toolbar-h: 48px;
+  --statusbar-h: 26px;
+
+  --accent: #3b82f6;
+  --accent-ink: #ffffff;
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --accent-line: color-mix(in srgb, var(--accent) 45%, transparent);
+
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Dark is the default theme. */
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --canvas: #111113;
+  --sidebar: #0c0c0e;
+  --surface: #18181b;
+  --surface-2: #1f1f23;
+  --surface-3: #28282d;
+  --raised: #2e2e34;
+  --hover: rgba(255, 255, 255, 0.045);
+
+  --line: #26262b;
+  --line-2: #34343a;
+
+  --ink: #ececee;
+  --ink-2: #a3a3ab;
+  --ink-3: #74747c;
+  --ink-4: #4b4b52;
+  --track: #2a2a30;
+
+  /* Data series (validated categorical slots 1-3, dark steps). */
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --grid: #24242a;
+  --axis-ink: #74747c;
+
+  /* Status: the mark color, and a text-safe ink for each. */
+  --good: #0aac23;
+  --warn: #fbb315;
+  --serious: #f18a59;
+  --bad: #dc3c3d;
+  --good-ink: #53c556;
+  --warn-ink: #f2bd4a;
+  --bad-ink: #f07070;
+
+  --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.45), 0 0 0 1px var(--line-2);
+  --scrollbar: #34343a;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --canvas: #f6f6f7;
+  --sidebar: #eeeef0;
+  --surface: #ffffff;
+  --surface-2: #f4f4f5;
+  --surface-3: #e9e9ec;
+  --raised: #ffffff;
+  --hover: rgba(0, 0, 0, 0.04);
+
+  --line: #e4e4e8;
+  --line-2: #d4d4da;
+
+  --ink: #18181b;
+  --ink-2: #55555d;
+  --ink-3: #85858e;
+  --ink-4: #c2c2c9;
+  --track: #ebebee;
+
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --grid: #ededf0;
+  --axis-ink: #85858e;
+
+  --good: #0aac23;
+  --warn: #fbb315;
+  --serious: #f18a59;
+  --bad: #dc3c3d;
+  --good-ink: #006c10;
+  --warn-ink: #8a5d00;
+  --bad-ink: #c02a2b;
+
+  --shadow-pop: 0 12px 32px rgba(20, 20, 30, 0.14), 0 0 0 1px var(--line-2);
+  --scrollbar: #cfcfd5;
+}

@@ -1,6 +1,6 @@
 import { Menu, shell, app, type BrowserWindow, type MenuItemConstructorOptions } from 'electron'
 
-const REPO = 'https://github.com/shehari007/SysPeek-hwinfo-react-electron-app'
+const REPO = 'https://github.com/shehari007/SysPeek-systeminfo-electron-app'
 
 export interface MenuCallbacks {
   onCheckUpdates: () => void

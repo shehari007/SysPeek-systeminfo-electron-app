@@ -1,25 +1,18 @@
-import { Tooltip } from 'antd'
-import {
-  ClockCircleOutlined,
-  SafetyCertificateFilled,
-  UserOutlined,
-  HeartFilled,
-  GithubOutlined,
-  DashboardOutlined,
-  ApiOutlined
-} from '@ant-design/icons'
-import type { StaticInfo, SystemMeta } from '@shared/ipc'
-import { sysapi } from '../../lib/api'
+import { memo } from 'react'
+import type { AppSettings, StaticInfo, SystemMeta } from '@shared/ipc'
 import { useLiveStats } from '../../lib/live'
-import { formatDuration } from '../../lib/format'
+import { formatDuration, joinParts } from '../../lib/format'
+import { LINKS, openLink } from '../../lib/links'
+import { SystroniumMark } from '../ui/brand'
 
 interface StatusBarProps {
   meta: SystemMeta | null
   staticInfo: StaticInfo | null
+  settings: AppSettings | null
 }
 
-function osLabel(staticInfo: StaticInfo | null): string {
-  const os = staticInfo?.osInfo
+function osLabel(info: StaticInfo | null): string {
+  const os = info?.osInfo
   if (!os) return ''
   const distro = os.distro || os.platform || ''
   const release = os.release && !distro.includes(os.release) ? ` ${os.release}` : ''
@@ -28,89 +21,70 @@ function osLabel(staticInfo: StaticInfo | null): string {
 
 function sensorLabel(source: string | undefined): string {
   if (source === 'librehardwaremonitor') return 'LibreHardwareMonitor'
-  if (source === 'acpi') return 'ACPI sensors'
-  return 'Base sensors'
+  if (source === 'acpi') return 'ACPI'
+  return 'Base'
 }
 
 /**
- * Footer status bar. Groups the persistent facts (identity, host, runtime) on the
- * left, live state in the middle, and credit on the right. Only this component
- * subscribes to live stats, so the ticking uptime does not re-render the app.
+ * Persistent facts along the bottom edge. Only this component reads the ticking
+ * uptime, so it does not re-render anything else.
  */
-export default function StatusBar({ meta, staticInfo }: StatusBarProps): React.JSX.Element {
+function StatusBar({ meta, staticInfo, settings }: StatusBarProps): React.JSX.Element {
   const live = useLiveStats()
-  const os = osLabel(staticInfo)
-  const kernel = staticInfo?.osInfo?.kernel
-  const build = staticInfo?.osInfo?.build
-  const host = staticInfo?.osInfo?.hostname
-  const sensors = live?.sensors?.source
+  const isWindows = meta?.platform === 'win32'
+  const interval = settings ? `${settings.refreshMs / 1000} s` : ''
 
   return (
-    <div className="statusbar">
-      <div className="statusbar-group">
-        <span className="statusbar-brand">SysPeek</span>
-        <span className="statusbar-tag statusbar-tag-accent">v{meta?.appVersion ?? '2.0.0'}</span>
-        {meta?.arch && <span className="statusbar-tag">{meta.arch}</span>}
-        {meta?.isElevated ? (
-          <Tooltip title="Running with administrator privileges">
-            <span className="statusbar-tag statusbar-tag-good">
-              <SafetyCertificateFilled /> Elevated
-            </span>
-          </Tooltip>
-        ) : (
-          <Tooltip title="Running as a standard user. Some sensors need elevation.">
-            <span className="statusbar-tag">
-              <UserOutlined /> Standard
-            </span>
-          </Tooltip>
-        )}
-      </div>
-
-      <span className="statusbar-sep" />
-
-      <div className="statusbar-group statusbar-host">
-        {os && (
-          <Tooltip title={[kernel && `Kernel ${kernel}`, build && `Build ${build}`].filter(Boolean).join(' · ')}>
-            <span className="statusbar-item">{os}</span>
-          </Tooltip>
-        )}
-        {host && <span className="statusbar-item statusbar-dim">{host}</span>}
-      </div>
-
-      <div className="statusbar-group statusbar-live">
-        {live && (
-          <Tooltip title="System uptime">
-            <span className="statusbar-item">
-              <ClockCircleOutlined /> {formatDuration(live.uptime)}
-            </span>
-          </Tooltip>
-        )}
-        {live && (
-          <Tooltip title="Live CPU load">
-            <span className="statusbar-item">
-              <DashboardOutlined /> {live.cpuLoad.toFixed(0)}%
-            </span>
-          </Tooltip>
-        )}
-        <Tooltip title="Active hardware sensor provider">
-          <span className="statusbar-item statusbar-dim">
-            <ApiOutlined /> {sensorLabel(sensors)}
-          </span>
-        </Tooltip>
-      </div>
-
-      <div className="statusbar-group statusbar-credit">
-        <span className="statusbar-dim">
-          Made with <HeartFilled className="statusbar-heart" /> by
+    <footer className="statusbar">
+      <span className="sb-item" title="Live telemetry">
+        <span className="live-dot" data-live={Boolean(live)} aria-hidden="true" />
+        {live ? `Live · every ${interval}` : 'Connecting…'}
+      </span>
+      <span className="sb-item truncate">
+        {joinParts(staticInfo?.osInfo?.hostname, osLabel(staticInfo))}
+      </span>
+      <span className="sb-spacer" />
+      {live ? (
+        <span className="sb-item">
+          Uptime <b>{formatDuration(live.uptime)}</b>
         </span>
-        <button
-          type="button"
-          className="statusbar-author"
-          onClick={() => sysapi.openExternal('https://github.com/shehari007')}
-        >
-          <GithubOutlined /> Muhammad Sheharyar Butt
-        </button>
-      </div>
-    </div>
+      ) : null}
+      {isWindows ? (
+        <span className="sb-item sb-optional" title="Hardware sensor provider">
+          Sensors <b>{sensorLabel(live?.sensors.source)}</b>
+        </span>
+      ) : null}
+      {isWindows ? (
+        <span className="sb-item sb-optional">
+          <b>{meta?.isElevated ? 'Administrator' : 'Standard user'}</b>
+        </span>
+      ) : null}
+      {meta ? (
+        <span className="sb-item sb-optional">
+          SysPeek {meta.appVersion} · {meta.arch}
+        </span>
+      ) : null}
+      <span className="sb-divider sb-optional" aria-hidden="true" />
+      <button
+        type="button"
+        className="sb-item sb-link sb-optional"
+        title="Hardware and OS data is collected with the systeminformation library"
+        onClick={() => openLink(LINKS.systeminformation)}
+      >
+        Data by <b>systeminformation</b>
+      </button>
+      <button
+        type="button"
+        className="sb-item sb-link"
+        title="systronium.com"
+        onClick={() => openLink(LINKS.systronium)}
+      >
+        Powered by
+        <SystroniumMark height={11} />
+        <b>Systronium Technologies</b>
+      </button>
+    </footer>
   )
 }
+
+export default memo(StatusBar)

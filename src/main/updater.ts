@@ -12,7 +12,7 @@ function au(): AppUpdater {
 
 /** Where someone is sent when the app cannot install the update itself. */
 const RELEASE_PAGE =
-  'https://github.com/shehari007/SysPeek-hwinfo-react-electron-app/releases/latest'
+  'https://github.com/shehari007/SysPeek-systeminfo-electron-app/releases/latest'
 
 /**
  * macOS is told about updates but does not apply them.

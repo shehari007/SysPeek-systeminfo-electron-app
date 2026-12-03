@@ -8,7 +8,7 @@ files:
   - '!**/.vscode/*'
   - '!src/*'
   - '!electron.vite.config.{js,ts,mjs,cjs}'
-  - '!{.eslintcache,eslint.config.js,.prettierignore,.prettierrc,.prettierrc.yaml,dev-app-update.yml}'
+  - '!{.eslintcache,eslint.config.js,eslint.config.mjs,.prettierignore,.prettierrc,.prettierrc.yaml,dev-app-update.yml}'
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml,yarn.lock,package-lock.json}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
   - '!{README.md,CHANGELOG.md,CONTRIBUTING.md,SECURITY.md,RELEASE.md}'
@@ -43,21 +43,36 @@ nsis:
   uninstallDisplayName: SysPeek ${version}
   deleteAppDataOnUninstall: false
 mac:
+  # Apple silicon. Add x64 to both arch lists to also ship an Intel build.
   target:
     - target: dmg
+      arch:
+        - arm64
     - target: zip
+      arch:
+        - arm64
+  artifactName: ${productName}-${version}-${arch}.${ext}
   category: public.app-category.utilities
+  # Ad-hoc signature until there is an Apple Developer ID certificate. Without
+  # any signature a downloaded copy is reported as "damaged"; ad-hoc signed it
+  # gets the ordinary "unidentified developer" prompt (right-click > Open).
+  # Replace "-" with the certificate (or remove it and use CSC_LINK) to sign.
+  identity: '-'
   hardenedRuntime: true
   gatekeeperAssess: false
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   notarize: false
 dmg:
-  artifactName: ${name}-${version}.${ext}
+  artifactName: ${productName}-${version}-${arch}.${ext}
 linux:
   target:
-    - AppImage
-    - deb
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64
   category: Utility
   maintainer: Muhammad Sheharyar Butt <shehariyar@gmail.com>
   synopsis: Detailed system information and live hardware monitor
@@ -71,7 +86,7 @@ appImage:
 publish:
   provider: github
   owner: shehari007
-  repo: SysPeek-hwinfo-react-electron-app
+  repo: SysPeek-systeminfo-electron-app
   # Draft, so a release is assembled before anyone can see it. electron-updater
   # asks GitHub for the latest published release and drafts are not in that
   # answer, so nothing updates until you press Publish yourself. With the old
@@ -80,5 +95,11 @@ publish:
   # is not there yet.
   releaseType: draft
 npmRebuild: false
+# Current toolsets for the Windows installer (NSIS 3.12) and the AppImage
+# (static runtime). Their tools also run natively on Apple silicon, so every
+# platform can be packaged from one Mac as well as on its own OS.
+toolsets:
+  nsis: '1.2.1'
+  appimage: '1.0.3'
 electronLanguages:
   - en-US

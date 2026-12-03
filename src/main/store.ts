@@ -54,7 +54,43 @@ export function getSettings(): AppSettings {
   }
 }
 
-export function setSettings(patch: Partial<AppSettings>): AppSettings {
+/**
+ * Keeps only known keys whose value has the same type as the default. The patch
+ * arrives over IPC from the renderer, so it is treated as untrusted input rather
+ * than spread into the stored settings as is.
+ */
+function sanitize(patch: Partial<AppSettings>): Partial<AppSettings> {
+  const clean: Record<string, unknown> = {}
+  for (const key of Object.keys(defaultSettings) as (keyof AppSettings)[]) {
+    const value = (patch as Record<string, unknown>)[key]
+    if (value === undefined || key === 'thresholds') continue
+    if (typeof value === typeof defaultSettings[key]) clean[key] = value
+  }
+  if (patch.thresholds && typeof patch.thresholds === 'object') {
+    const t: Record<string, number> = {}
+    for (const key of Object.keys(defaultSettings.thresholds)) {
+      const value = (patch.thresholds as unknown as Record<string, unknown>)[key]
+      if (typeof value === 'number' && Number.isFinite(value)) t[key] = value
+    }
+    clean.thresholds = t
+  }
+  if (clean.theme !== undefined && clean.theme !== 'dark' && clean.theme !== 'light') {
+    delete clean.theme
+  }
+  if (
+    clean.startMode !== undefined &&
+    !['maximized', 'fullscreen', 'remember'].includes(clean.startMode as string)
+  ) {
+    delete clean.startMode
+  }
+  if (typeof clean.refreshMs === 'number') {
+    clean.refreshMs = Math.min(60_000, Math.max(1_000, Math.round(clean.refreshMs)))
+  }
+  return clean as Partial<AppSettings>
+}
+
+export function setSettings(input: Partial<AppSettings>): AppSettings {
+  const patch = sanitize(input)
   const current = getSettings()
   const next: AppSettings = {
     ...current,

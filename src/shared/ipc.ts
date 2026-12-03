@@ -10,10 +10,12 @@ export const CH = {
   sysStatic: 'sys:static',
   sysDynamic: 'sys:dynamic',
   sysProcesses: 'sys:processes',
+  sysWifi: 'sys:wifi',
+  sysVersions: 'sys:versions',
+  sysBattery: 'sys:battery',
   statsUpdate: 'stats:update',
   meta: 'sys:meta',
   openExternal: 'shell:open-external',
-  splashDone: 'splash:done',
   settingsGet: 'settings:get',
   settingsSet: 'settings:set',
   settingsChanged: 'settings:changed',
@@ -26,7 +28,11 @@ export const CH = {
   updateGet: 'update:get'
 } as const
 
-/** Static, gathered-once hardware inventory (mirrors the old one-shot si.get). */
+/**
+ * Static, gathered-once hardware inventory. The two slow probes (the Wi-Fi scan
+ * and the tool version sweep, several seconds each) are not part of it: they are
+ * fetched on demand by the pages that show them, so startup is not held up.
+ */
 export interface StaticInfo {
   cpu?: Systeminformation.CpuData
   cpuCache?: Systeminformation.CpuCacheData
@@ -36,7 +42,6 @@ export interface StaticInfo {
   battery?: Systeminformation.BatteryData
   osInfo?: Systeminformation.OsData
   uuid?: Systeminformation.UuidData
-  versions?: Systeminformation.VersionData
   diskLayout?: Systeminformation.DiskLayoutData[]
   networkInterfaces?: Systeminformation.NetworkInterfacesData[]
   networkGatewayDefault?: string
@@ -49,8 +54,11 @@ export interface StaticInfo {
   bluetoothDevices?: Systeminformation.BluetoothDeviceData[]
   printer?: Systeminformation.PrinterData[]
   usb?: Systeminformation.UsbData[]
-  wifiNetworks?: Systeminformation.WifiNetworkData[]
 }
+
+export type WifiNetwork = Systeminformation.WifiNetworkData
+export type ToolVersions = Systeminformation.VersionData
+export type BatteryInfo = Systeminformation.BatteryData
 
 export interface MemStats {
   total: number
@@ -65,12 +73,21 @@ export interface MemStats {
   swapfree: number
 }
 
+/**
+ * Disk activity. Each field is null where the platform cannot report it, so the
+ * UI can say "not available" instead of showing a misleading zero.
+ */
 export interface DiskIoStats {
-  read: number
-  write: number
-  rIO: number
-  wIO: number
-  tIO: number
+  /** Bytes read per second. */
+  readBytes: number | null
+  /** Bytes written per second. */
+  writeBytes: number | null
+  /** Read operations per second. */
+  readOps: number | null
+  /** Write operations per second. */
+  writeOps: number | null
+  /** Total I/O operations since boot. */
+  totalOps: number | null
 }
 
 export interface NetStats {
@@ -189,13 +206,7 @@ export interface AppSettings {
 }
 
 export type UpdateState =
-  | 'idle'
-  | 'checking'
-  | 'available'
-  | 'not-available'
-  | 'downloading'
-  | 'downloaded'
-  | 'error'
+  'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error'
 
 export interface UpdateStatus {
   state: UpdateState
@@ -238,13 +249,15 @@ export interface SysApi {
   getStatic(): Promise<StaticInfo>
   getDynamic(): Promise<DynamicStats>
   getProcesses(): Promise<ProcessSnapshot>
+  getWifiNetworks(rescan?: boolean): Promise<WifiNetwork[]>
+  getVersions(): Promise<ToolVersions>
+  getBattery(): Promise<BatteryInfo>
   getMeta(): Promise<SystemMeta>
   getSettings(): Promise<AppSettings>
   setSettings(patch: Partial<AppSettings>): Promise<AppSettings>
   openExternal(url: string): Promise<ExternalOpenResult>
   exportReport(): Promise<ExportResult>
   relaunchAsAdmin(): Promise<boolean>
-  notifyLoaded(): void
   onStats(callback: (stats: DynamicStats) => void): () => void
   onSettingsChange(callback: (settings: AppSettings) => void): () => void
   onOpenSettings(callback: () => void): () => void

@@ -1,247 +1,143 @@
-import type { StaticInfo } from '@shared/ipc';
-import type { Systeminformation } from 'systeminformation';
-import {
-  ThunderboltOutlined,
-  PoweroffOutlined,
-  ApiOutlined,
-  HeartOutlined,
-  ClockCircleOutlined,
-  DashboardOutlined,
-  ReloadOutlined,
-  ExperimentOutlined,
-  BulbOutlined,
-  DisconnectOutlined
-} from '@ant-design/icons';
-import {
-  PageHeader,
-  Section,
-  SpecGrid,
-  StatTile,
-  Meter,
-  HealthPill,
-  EmptyHint,
-  type SpecItem,
-  type HeaderStat
-} from '../ui/kit';
-import { formatDuration, display, usageColor } from '../../lib/format';
+import { useEffect, useState } from 'react'
+import type { BatteryInfo, StaticInfo } from '@shared/ipc'
+import { sysapi } from '../../lib/api'
+import { Badge, Empty, Facts, Hero, Meter, Page, Panel, Props, Section, type Prop } from '../ui/kit'
+import { formatDuration, joinParts, text, words, yesNo, type Tone } from '../../lib/format'
 
-const ACCENT = '#ffd666';
+const REFRESH_MS = 15_000
 
-export default function Battery({ siData }: { siData: StaticInfo | null }): React.JSX.Element {
-  const battery = siData?.battery ?? ({} as Systeminformation.BatteryData);
+function capacity(value: number | null | undefined, unit: string): string | null {
+  return value ? `${value.toLocaleString()} ${unit}` : null
+}
 
-  if (!battery.hasBattery) {
+function chargeTone(b: BatteryInfo): Tone | undefined {
+  if (b.isCharging || b.acConnected) return undefined
+  if (b.percent <= 10) return 'bad'
+  if (b.percent <= 20) return 'warn'
+  return undefined
+}
+
+function batteryProps(b: BatteryInfo): Prop[] {
+  const unit = b.capacityUnit || 'mWh'
+  return [
+    { label: 'Power source', value: b.acConnected ? 'Power adapter' : 'Battery' },
+    { label: 'Charging', value: yesNo(b.isCharging) },
+    {
+      label: 'Time remaining',
+      value: b.timeRemaining > 0 ? formatDuration(b.timeRemaining * 60) : null
+    },
+    { label: 'Voltage', value: b.voltage ? `${b.voltage.toFixed(2)} V` : null },
+    { label: 'Current capacity', value: capacity(b.currentCapacity, unit) },
+    { label: 'Full charge capacity', value: capacity(b.maxCapacity, unit) },
+    { label: 'Design capacity', value: capacity(b.designedCapacity, unit) },
+    { label: 'Cycle count', value: b.cycleCount ? b.cycleCount.toLocaleString() : null },
+    { label: 'Chemistry', value: text(b.type) },
+    { label: 'Manufacturer', value: text(b.manufacturer) },
+    { label: 'Model', value: text(b.model) },
+    { label: 'Serial number', value: text(b.serial), mono: true, copy: true }
+  ]
+}
+
+export default function Battery({ info }: { info: StaticInfo }): React.JSX.Element {
+  const [battery, setBattery] = useState<BatteryInfo | undefined>(info.battery)
+
+  // Charge and power source move while the app is open, so keep them current.
+  useEffect(() => {
+    let active = true
+    const load = (): void => {
+      sysapi
+        .getBattery()
+        .then((b) => {
+          if (active) setBattery(b)
+        })
+        .catch(() => {})
+    }
+    load()
+    const id = window.setInterval(load, REFRESH_MS)
+    return () => {
+      active = false
+      window.clearInterval(id)
+    }
+  }, [])
+
+  if (!battery?.hasBattery) {
     return (
-      <div className="section-container">
-        <PageHeader
-          icon={<ThunderboltOutlined />}
-          title="Battery"
-          subtitle="Power source & battery health"
-          color={ACCENT}
+      <Page>
+        <Hero title="Battery" sub="No battery detected" />
+        <Empty
+          title="This computer runs on external power"
+          desc="No internal or removable battery was reported."
         />
-        <EmptyHint
-          icon={<DisconnectOutlined />}
-          title="No Battery Detected"
-          description="This device is running on AC power with no removable or internal battery reported."
-        />
-      </div>
-    );
+      </Page>
+    )
   }
 
-  const percent = battery.percent ?? 0;
-  const timeRemainingMin = battery.timeRemaining ?? -1;
-  const hasTime = timeRemainingMin > 0;
-
-  // Health = maxCapacity / designedCapacity * 100
-  const canHealth = battery.designedCapacity > 0 && battery.maxCapacity > 0;
-  const health = canHealth ? (battery.maxCapacity / battery.designedCapacity) * 100 : 0;
-  const healthPct = Math.round(health);
-
-  // Charge / capacity ratio (currentCapacity vs maxCapacity)
-  const canCharge = battery.maxCapacity > 0 && battery.currentCapacity > 0;
-  const chargeRatio = canCharge ? (battery.currentCapacity / battery.maxCapacity) * 100 : percent;
-
-  const unit = battery.capacityUnit || 'mWh';
-
-  const chargeStatus: 'good' | 'warn' | 'bad' | 'info' | 'idle' = battery.isCharging
-    ? 'info'
-    : percent >= 40
-      ? 'good'
-      : percent >= 20
-        ? 'warn'
-        : 'bad';
-
-  const healthStatus: 'good' | 'warn' | 'bad' = healthPct >= 80 ? 'good' : healthPct >= 50 ? 'warn' : 'bad';
-
-  const stats: HeaderStat[] = [
-    { label: 'Charge', value: `${percent}%`, color: usageColor(percent) },
-    {
-      label: 'Power',
-      value: battery.isCharging ? 'Charging' : battery.acConnected ? 'AC / Full' : 'On Battery',
-      color: battery.isCharging || battery.acConnected ? '#69db7c' : ACCENT
-    },
-    {
-      label: 'Time Remaining',
-      value: hasTime ? formatDuration(timeRemainingMin * 60) : battery.isCharging ? 'Charging' : 'N/A'
-    },
-    ...(canHealth ? [{ label: 'Health', value: `${healthPct}%`, color: usageColor(100 - healthPct) }] : [])
-  ];
-
-  const powerItems: SpecItem[] = [
-    { label: 'Has Battery', value: display(battery.hasBattery), color: '#69db7c' },
-    { label: 'Charging', value: display(battery.isCharging), color: battery.isCharging ? '#69db7c' : undefined },
-    { label: 'AC Connected', value: display(battery.acConnected), color: battery.acConnected ? '#69db7c' : undefined },
-    { label: 'Current Charge', value: `${percent}%`, color: usageColor(percent) },
-    { label: 'Time Remaining', value: hasTime ? formatDuration(timeRemainingMin * 60) : 'N/A' },
-    { label: 'Cycle Count', value: display(battery.cycleCount) }
-  ];
-
-  const capacityItems: SpecItem[] = [
-    { label: 'Current Capacity', value: battery.currentCapacity ? `${battery.currentCapacity.toLocaleString()} ${unit}` : 'N/A' },
-    { label: 'Max Capacity', value: battery.maxCapacity ? `${battery.maxCapacity.toLocaleString()} ${unit}` : 'N/A' },
-    { label: 'Designed Capacity', value: battery.designedCapacity ? `${battery.designedCapacity.toLocaleString()} ${unit}` : 'N/A' },
-    { label: 'Capacity Unit', value: display(battery.capacityUnit), mono: true },
-    { label: 'Voltage', value: battery.voltage ? `${battery.voltage} V` : 'N/A', color: ACCENT },
-    { label: 'Cycle Count', value: display(battery.cycleCount) }
-  ];
-
-  const hardwareItems: SpecItem[] = [
-    { label: 'Manufacturer', value: display(battery.manufacturer) },
-    { label: 'Model', value: display(battery.model) },
-    { label: 'Type / Chemistry', value: display(battery.type) },
-    { label: 'Serial Number', value: display(battery.serial), mono: true, copyable: true, span: 2 }
-  ];
-
-  const additional = battery.additionalBatteries ?? [];
+  const b = battery
+  const unit = b.capacityUnit || 'mWh'
+  const health =
+    b.designedCapacity > 0 && b.maxCapacity > 0 ? (b.maxCapacity / b.designedCapacity) * 100 : null
+  const state = b.isCharging ? 'Charging' : b.acConnected ? 'Plugged in' : 'On battery'
+  const remaining = b.timeRemaining > 0 ? `${formatDuration(b.timeRemaining * 60)} remaining` : null
+  const extra = b.additionalBatteries ?? []
 
   return (
-    <div className="section-container">
-      <PageHeader
-        icon={<ThunderboltOutlined />}
-        title="Battery"
-        subtitle={
-          [battery.manufacturer, battery.model].filter(Boolean).join(' ') || 'Power source & battery health'
-        }
-        color={ACCENT}
-        stats={stats}
-        extra={<HealthPill status={chargeStatus}>{battery.isCharging ? 'Charging' : `${percent}% Charge`}</HealthPill>}
+    <Page>
+      <Hero
+        title={`${b.percent}% charged`}
+        sub={joinParts(state, remaining, words(text(b.manufacturer), text(b.model)))}
+        aside={<Badge tone={b.isCharging ? 'good' : (chargeTone(b) ?? 'neutral')}>{state}</Badge>}
       />
-
-      <Section icon={<DashboardOutlined />} title="POWER STATUS" color={ACCENT}>
-        <div className="ds-cards-3">
-          <StatTile
-            icon={<ThunderboltOutlined />}
-            label="Charge Level"
-            value={`${percent}%`}
-            sub={battery.isCharging ? 'Charging' : 'Discharging'}
-            color={usageColor(percent)}
-          />
-          <StatTile
-            icon={<PoweroffOutlined />}
-            label="Power Source"
-            value={battery.acConnected ? 'AC Power' : 'Battery'}
-            sub={battery.isCharging ? 'Charging' : battery.acConnected ? 'Connected' : 'Unplugged'}
-            color={battery.acConnected ? '#69db7c' : ACCENT}
-          />
-          <StatTile
-            icon={<ClockCircleOutlined />}
-            label="Time Remaining"
-            value={hasTime ? formatDuration(timeRemainingMin * 60) : battery.isCharging ? 'Charging' : 'N/A'}
-            sub={hasTime ? 'Estimated' : undefined}
-            color="#7cc4ff"
-          />
-          <StatTile
-            icon={<ReloadOutlined />}
-            label="Cycle Count"
-            value={display(battery.cycleCount)}
-            sub="Charge cycles"
-            color="#b197fc"
-          />
-          <StatTile
-            icon={<ApiOutlined />}
-            label="Voltage"
-            value={battery.voltage ? `${battery.voltage} V` : 'N/A'}
-            sub="Terminal"
-            color={ACCENT}
-          />
-          <StatTile
-            icon={<HeartOutlined />}
-            label="Health"
-            value={canHealth ? `${healthPct}%` : 'N/A'}
-            sub="Max vs designed"
-            color={canHealth ? usageColor(100 - healthPct) : '#94a3b8'}
-          />
-        </div>
-
-        <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <Meter
-            label="Charge Level"
-            percent={percent}
-            color={usageColor(percent)}
-            right={<span>{percent}%</span>}
-          />
-          {canCharge && (
+      <Facts
+        items={[
+          { label: 'Charge', value: `${b.percent}%` },
+          {
+            label: 'Health',
+            value: health !== null ? `${Math.min(100, health).toFixed(0)}%` : '—'
+          },
+          { label: 'Cycle count', value: b.cycleCount ? b.cycleCount.toLocaleString() : '—' },
+          {
+            label: 'Time remaining',
+            value: b.timeRemaining > 0 ? formatDuration(b.timeRemaining * 60) : '—'
+          }
+        ]}
+      />
+      <Section title="Capacity">
+        <Panel pad>
+          <div className="stack">
             <Meter
-              label="Current / Max Capacity"
-              percent={Math.min(100, Math.round(chargeRatio))}
-              color="#7cc4ff"
-              right={<span>{Math.round(chargeRatio)}%</span>}
+              label="Charge"
+              value={`${b.percent}%`}
+              percent={b.percent}
+              tone={chargeTone(b)}
             />
-          )}
-          {canHealth && (
-            <Meter
-              label={
-                <span>
-                  Battery Health <HealthPill status={healthStatus}>{healthStatus === 'good' ? 'Good' : healthStatus === 'warn' ? 'Worn' : 'Degraded'}</HealthPill>
-                </span>
-              }
-              percent={Math.min(100, healthPct)}
-              color={usageColor(100 - healthPct)}
-              right={<span>{healthPct}%</span>}
-            />
-          )}
-        </div>
-      </Section>
-
-      <Section icon={<PoweroffOutlined />} title="POWER & CHARGE STATE" color={ACCENT}>
-        <SpecGrid columns={3} items={powerItems} />
-      </Section>
-
-      <Section icon={<ExperimentOutlined />} title="CAPACITY & ELECTRICAL" color={ACCENT}>
-        <SpecGrid columns={3} items={capacityItems} />
-      </Section>
-
-      <Section icon={<BulbOutlined />} title="BATTERY HARDWARE" color={ACCENT}>
-        <SpecGrid columns={3} items={hardwareItems} />
-      </Section>
-
-      {additional.length > 0 && (
-        <Section icon={<ThunderboltOutlined />} title={`ADDITIONAL BATTERIES (${additional.length})`} color={ACCENT}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {additional.map((b, i) => {
-              const bUnit = b.capacityUnit || 'mWh';
-              const items: SpecItem[] = [
-                { label: 'Charge', value: `${b.percent ?? 0}%`, color: usageColor(b.percent ?? 0) },
-                { label: 'Charging', value: display(b.isCharging) },
-                { label: 'Manufacturer', value: display(b.manufacturer) },
-                { label: 'Model', value: display(b.model) },
-                { label: 'Type', value: display(b.type) },
-                { label: 'Voltage', value: b.voltage ? `${b.voltage} V` : 'N/A' },
-                { label: 'Cycle Count', value: display(b.cycleCount) },
-                { label: 'Current Capacity', value: b.currentCapacity ? `${b.currentCapacity.toLocaleString()} ${bUnit}` : 'N/A' },
-                { label: 'Max Capacity', value: b.maxCapacity ? `${b.maxCapacity.toLocaleString()} ${bUnit}` : 'N/A' },
-                { label: 'Designed Capacity', value: b.designedCapacity ? `${b.designedCapacity.toLocaleString()} ${bUnit}` : 'N/A' },
-                { label: 'Serial', value: display(b.serial), mono: true, copyable: true }
-              ];
-              return (
-                <div key={`${b.serial || b.model || 'battery'}-${i}`}>
-                  <SpecGrid columns={3} items={items} />
-                </div>
-              );
-            })}
+            {health !== null ? (
+              <Meter
+                label="Health (full charge vs design capacity)"
+                value={`${b.maxCapacity.toLocaleString()} of ${b.designedCapacity.toLocaleString()} ${unit}`}
+                percent={health}
+                tone={health < 60 ? 'bad' : health < 80 ? 'warn' : undefined}
+              />
+            ) : null}
           </div>
+        </Panel>
+      </Section>
+      <Section title="Details">
+        <Panel>
+          <Props items={batteryProps(b)} />
+        </Panel>
+      </Section>
+      {extra.map((x, i) => (
+        <Section key={`${x.serial || x.model}-${i}`} title={`Battery ${i + 2}`}>
+          <Panel>
+            <Props
+              items={[
+                { label: 'Charge', value: `${x.percent}%` },
+                ...batteryProps(x as BatteryInfo)
+              ]}
+            />
+          </Panel>
         </Section>
-      )}
-    </div>
-  );
+      ))}
+    </Page>
+  )
 }

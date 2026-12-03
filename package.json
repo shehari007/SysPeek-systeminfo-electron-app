@@ -1,6 +1,6 @@
 {
   "name": "syspeek-systeminfo-viewer",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "author": {
     "name": "Muhammad Sheharyar Butt",
     "email": "shehariyar@gmail.com",
@@ -10,13 +10,13 @@
   "license": "MIT",
   "private": true,
   "main": "./out/main/index.js",
-  "homepage": "https://github.com/shehari007/SysPeek-hwinfo-react-electron-app",
+  "homepage": "https://github.com/shehari007/SysPeek-systeminfo-electron-app",
   "repository": {
     "type": "git",
-    "url": "https://github.com/shehari007/SysPeek-hwinfo-react-electron-app.git"
+    "url": "https://github.com/shehari007/SysPeek-systeminfo-electron-app.git"
   },
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "dev": "electron-vite dev --watch",
@@ -39,36 +39,38 @@
     "release:win": "npm run typecheck && npm run build:win && npm run verify:manifest",
     "release:mac": "npm run typecheck && npm run build:mac && npm run verify:manifest",
     "release:linux": "npm run typecheck && npm run build:linux && npm run verify:manifest",
+    "release:all": "npm run typecheck && npm run build && electron-builder --mac --win --linux && npm run verify:manifest",
     "release": "npm run build && electron-builder --publish always"
   },
   "dependencies": {
-    "electron-store": "^8.2.0",
-    "electron-updater": "^6.8.9",
-    "systeminformation": "^5.33.1"
+    "electron-updater": "^6.8.12",
+    "systeminformation": "^5.33.31"
   },
   "devDependencies": {
-    "@ant-design/icons": "^6.3.2",
     "@eslint/js": "^10.0.1",
-    "@types/node": "^24.0.0",
-    "@types/react": "^19.2.17",
-    "@types/react-dom": "^19.2.3",
-    "@vitejs/plugin-react": "^5.2.0",
-    "antd": "^6.5.2",
-    "electron": "^43.2.0",
-    "electron-builder": "^26.15.3",
-    "electron-vite": "^5.0.0",
-    "eslint": "^10.7.0",
-    "eslint-config-prettier": "^10.1.8",
+    "@types/node": "^24.19.4",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.6.0",
+    "electron-builder": "^26.18.1",
+    "electron-store": "^12.0.0",
+    "electron-vite": "^6.0.0",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
     "eslint-plugin-react-hooks": "^7.1.1",
-    "eslint-plugin-react-refresh": "^0.5.3",
-    "globals": "^17.7.0",
-    "prettier": "^3.9.6",
-    "react": "^19.2.8",
-    "react-dom": "^19.2.8",
-    "typescript": "^6.0.3",
-    "typescript-eslint": "^8.65.0",
+    "eslint-plugin-react-refresh": "^0.5.8",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
     "uplot": "^1.6.32",
-    "uplot-react": "^1.2.4",
-    "vite": "^7.3.6"
+    "vite": "^8.4.1"
+  },
+  "overrides": {
+    "minimatch@>=7 <11.0.8": "^11.0.10",
+    "tar": "^8.1.0"
   }
 }

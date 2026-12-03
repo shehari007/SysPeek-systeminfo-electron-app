@@ -1,247 +1,220 @@
 import type { StaticInfo } from '@shared/ipc'
 import type { Systeminformation } from 'systeminformation'
-import {
-  DatabaseOutlined,
-  SwapOutlined,
-  AppstoreOutlined,
-  DashboardOutlined,
-  BarsOutlined
-} from '@ant-design/icons'
-import {
-  PageHeader,
-  Section,
-  GlassCard,
-  SpecGrid,
-  StatTile,
-  Meter,
-  HealthPill,
-  EmptyHint
-} from '../ui/kit'
-import { formatBytes, display, usageColor } from '../../lib/format'
-import { MemoryLive } from '../Live/LiveSections'
+import { Badge, Facts, Grid, Hero, Meter, Page, Panel, Props, Section, SegBar } from '../ui/kit'
+import { DataTable, type Column } from '../ui/DataTable'
+import { formatBytes, formatPercent, joinParts, plural, text, yesNo } from '../../lib/format'
+import { memoryInUse, memoryPercent, useLiveHistory, useLiveStats } from '../../lib/live'
+import TimeSeries from '../Charts/TimeSeries'
 
-const ACCENT = '#5dd39e'
+type Module = Systeminformation.MemLayoutData
 
-export default function MemoryInfo({
-  siData
-}: {
-  siData: StaticInfo | null
-}): React.JSX.Element {
-  const mem = siData?.mem ?? ({} as Systeminformation.MemData)
-  const memLayout = siData?.memLayout ?? []
+const pct = (v: number): string => `${v.toFixed(1)}%`
 
-  const hasMem = !!mem.total
-  const usedPct = mem.total ? Math.round((mem.used / mem.total) * 100) : 0
-  const activePct = mem.total ? Math.round((mem.active / mem.total) * 100) : 0
-  const cachePct = mem.total && mem.buffcache ? Math.round((mem.buffcache / mem.total) * 100) : 0
-  const swapPct = mem.swaptotal ? Math.round((mem.swapused / mem.swaptotal) * 100) : 0
+const MODULE_COLUMNS: Column<Module>[] = [
+  {
+    key: 'bank',
+    title: 'Slot',
+    width: 180,
+    render: (m) => <span className="cell-strong">{text(m.bank) ?? '—'}</span>,
+    sort: (a, b) => (a.bank || '').localeCompare(b.bank || '', undefined, { numeric: true })
+  },
+  {
+    key: 'size',
+    title: 'Size',
+    width: 100,
+    numeric: true,
+    render: (m) => formatBytes(m.size, 0),
+    sort: (a, b) => a.size - b.size
+  },
+  { key: 'type', title: 'Type', width: 110, render: (m) => text(m.type) ?? '—' },
+  {
+    key: 'speed',
+    title: 'Speed',
+    width: 110,
+    numeric: true,
+    render: (m) => (m.clockSpeed ? `${m.clockSpeed} MHz` : '—'),
+    sort: (a, b) => (a.clockSpeed ?? 0) - (b.clockSpeed ?? 0)
+  },
+  {
+    key: 'maker',
+    title: 'Manufacturer',
+    render: (m) => <span className="is-muted">{text(m.manufacturer) ?? '—'}</span>,
+    tip: (m) => m.manufacturer
+  },
+  {
+    key: 'part',
+    title: 'Part number',
+    width: 200,
+    render: (m) => <span className="mono is-muted">{text(m.partNum) ?? '—'}</span>,
+    tip: (m) => m.partNum
+  }
+]
 
-  const installed = memLayout.reduce((sum, m) => sum + (m.size || 0), 0)
-  const eccModules = memLayout.filter((m) => m.ecc === true).length
+function moduleDetail(m: Module): React.JSX.Element {
+  const range =
+    m.voltageMin == null && m.voltageMax == null
+      ? null
+      : `${m.voltageMin ?? '?'} – ${m.voltageMax ?? '?'} V`
+  return (
+    <Props
+      items={[
+        { label: 'Form factor', value: text(m.formFactor) },
+        { label: 'ECC', value: yesNo(m.ecc) },
+        {
+          label: 'Configured voltage',
+          value: m.voltageConfigured ? `${m.voltageConfigured} V` : null
+        },
+        { label: 'Voltage range', value: range },
+        { label: 'Part number', value: text(m.partNum), mono: true, copy: true },
+        { label: 'Serial number', value: text(m.serialNum), mono: true, copy: true }
+      ]}
+    />
+  )
+}
 
-  const usageStatus: 'good' | 'warn' | 'bad' =
-    usedPct >= 90 ? 'bad' : usedPct >= 75 ? 'warn' : 'good'
-  const usageLabel = usedPct >= 90 ? 'Critical' : usedPct >= 75 ? 'Elevated' : 'Healthy'
+function LiveUsage(): React.JSX.Element {
+  const live = useLiveStats()
+  const h = useLiveHistory()
+  const mem = live?.mem
+  const total = mem?.total ?? 0
+  const inUse = mem ? memoryInUse(mem) : 0
+  const cached = mem ? Math.max(0, mem.used - inUse) : 0
+  const free = Math.max(0, total - inUse - cached)
 
   return (
-    <div className="section-container">
-      <PageHeader
-        icon={<DatabaseOutlined />}
-        title="Memory"
-        subtitle="RAM allocation, swap, and installed module inventory"
-        color={ACCENT}
-        stats={[
-          { label: 'Total RAM', value: formatBytes(mem.total), color: ACCENT },
-          { label: 'In Use', value: `${usedPct}%`, color: usageColor(usedPct) },
-          { label: 'Available', value: formatBytes(mem.available), color: '#7cc4ff' },
-          { label: 'Modules', value: memLayout.length, color: '#c084fc' }
+    <Section title="Usage">
+      <Grid cols="wide-left">
+        <Panel
+          title="History"
+          aside={<span className="muted num">{live ? pct(memoryPercent(live)) : ''}</span>}
+          pad
+        >
+          <TimeSeries
+            label="Memory in use"
+            t={h.t}
+            series={[{ label: 'In use', values: h.mem, color: 'series-1' }]}
+            yMax={100}
+            height={180}
+            format={pct}
+            axisFormat={(v) => `${v.toFixed(0)}%`}
+          />
+        </Panel>
+        <Panel title="Composition" pad>
+          <div className="stack">
+            <SegBar
+              total={total}
+              parts={[
+                {
+                  label: 'In use',
+                  value: inUse,
+                  color: 'var(--series-1)',
+                  display: formatBytes(inUse)
+                },
+                {
+                  label: 'Cached',
+                  value: cached,
+                  color: 'var(--series-3)',
+                  display: formatBytes(cached)
+                },
+                { label: 'Free', value: free, color: 'var(--ink-4)', display: formatBytes(free) }
+              ]}
+            />
+            {mem && mem.swaptotal > 0 ? (
+              <Meter
+                label="Swap"
+                value={`${formatBytes(mem.swapused)} of ${formatBytes(mem.swaptotal)}`}
+                percent={(mem.swapused / mem.swaptotal) * 100}
+                small
+              />
+            ) : (
+              <span className="muted">No swap in use</span>
+            )}
+          </div>
+        </Panel>
+      </Grid>
+    </Section>
+  )
+}
+
+export default function MemoryInfo({ info }: { info: StaticInfo }): React.JSX.Element {
+  const live = useLiveStats()
+  const mem = info.mem
+  const modules = info.memLayout ?? []
+  const installed = modules.reduce((sum, m) => sum + (m.size || 0), 0)
+  const types = [...new Set(modules.map((m) => text(m.type)).filter(Boolean))]
+  const speeds = [...new Set(modules.map((m) => m.clockSpeed).filter(Boolean))]
+  const allEcc = modules.length > 0 && modules.every((m) => m.ecc === true)
+  const total = live?.mem.total || mem?.total || 0
+
+  return (
+    <Page>
+      <Hero
+        title={`${formatBytes(installed || total, 0)} memory`}
+        sub={joinParts(
+          modules.length ? plural(modules.length, 'module') : null,
+          types.join(', '),
+          speeds.length ? `${speeds.join(', ')} MHz` : null
+        )}
+        aside={allEcc ? <Badge tone="good">ECC</Badge> : null}
+      />
+      <Facts
+        items={[
+          { label: 'In use', value: live ? formatPercent(memoryPercent(live), 1) : '—' },
+          { label: 'Used by apps', value: live ? formatBytes(memoryInUse(live.mem)) : '—' },
+          { label: 'Available', value: live ? formatBytes(live.mem.available) : '—' },
+          { label: 'Swap used', value: live ? formatBytes(live.mem.swapused) : '—' }
         ]}
       />
 
-      <MemoryLive />
+      <LiveUsage />
 
-      <Section
-        icon={<DashboardOutlined />}
-        title="ALLOCATION"
-        color={ACCENT}
-        extra={<HealthPill status={usageStatus}>{usageLabel}</HealthPill>}
-      >
-        {hasMem ? (
-          <GlassCard className="ds-glow" glow={ACCENT}>
-            <Meter
-              label="RAM in use"
-              percent={usedPct}
-              color={usageColor(usedPct)}
-              right={`${formatBytes(mem.used)} / ${formatBytes(mem.total)}`}
-            />
-            <Meter
-              label="Active working set"
-              percent={activePct}
-              color={ACCENT}
-              right={formatBytes(mem.active)}
-            />
-            <Meter
-              label="Buffers / cache (reclaimable)"
-              percent={cachePct}
-              color="#7cc4ff"
-              right={formatBytes(mem.buffcache)}
-            />
-          </GlassCard>
-        ) : (
-          <EmptyHint
-            icon={<DashboardOutlined />}
-            title="No memory readings"
-            description="Live memory statistics are not available on this system."
+      <Section title="Modules" desc={modules.length ? plural(modules.length, 'module') : undefined}>
+        <Panel>
+          <DataTable
+            label="Memory modules"
+            rows={modules}
+            columns={MODULE_COLUMNS}
+            rowKey={(m, i) => `${m.bank}-${i}`}
+            detail={moduleDetail}
+            empty="Module details are not available on this system"
           />
-        )}
+        </Panel>
       </Section>
 
-      <Section icon={<SwapOutlined />} title="SWAP MEMORY" color={ACCENT}>
-        {mem.swaptotal > 0 ? (
-          <GlassCard className="ds-glow" glow="#f59e0b">
-            <Meter label="Swap in use" percent={swapPct} color={usageColor(swapPct)} />
-            <div style={{ marginTop: 12 }}>
-              <SpecGrid
-                columns={3}
-                items={[
-                  { label: 'Swap Total', value: formatBytes(mem.swaptotal) },
-                  { label: 'Swap Used', value: formatBytes(mem.swapused), color: '#f59e0b' },
-                  { label: 'Swap Free', value: formatBytes(mem.swapfree), color: '#10b981' }
-                ]}
-              />
-            </div>
-          </GlassCard>
-        ) : (
-          <EmptyHint
-            icon={<SwapOutlined />}
-            title="No swap configured"
-            description="This system has no swap or page file in use."
-          />
-        )}
-      </Section>
-
-      <Section
-        icon={<AppstoreOutlined />}
-        title="INSTALLED MODULES"
-        color={ACCENT}
-        extra={
-          memLayout.length > 0 ? (
-            <span>
-              {formatBytes(installed)} across {memLayout.length} slot
-              {memLayout.length === 1 ? '' : 's'}
-              {eccModules > 0 ? ` · ${eccModules} ECC` : ''}
-            </span>
-          ) : undefined
-        }
-      >
-        {memLayout.length === 0 ? (
-          <EmptyHint
-            icon={<AppstoreOutlined />}
-            title="No module data"
-            description="Physical memory module details are not available on this system."
-          />
-        ) : (
-          <div className="ds-cards-2">
-            {memLayout.map((mod: Systeminformation.MemLayoutData, i) => {
-              const eccStatus: 'good' | 'idle' = mod.ecc ? 'good' : 'idle'
-              return (
-                <GlassCard key={i} className="ds-glow" glow={ACCENT}>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      marginBottom: 12
-                    }}
-                  >
-                    <StatTile
-                      icon={<DatabaseOutlined />}
-                      label={mod.bank || `Slot ${i + 1}`}
-                      value={formatBytes(mod.size)}
-                      sub={display(mod.type)}
-                      color={ACCENT}
-                    />
-                    <HealthPill status={eccStatus}>{mod.ecc ? 'ECC' : 'Non-ECC'}</HealthPill>
-                  </div>
-                  <SpecGrid
-                    columns={2}
-                    items={[
-                      {
-                        label: 'Clock Speed',
-                        value: mod.clockSpeed == null ? 'N/A' : `${mod.clockSpeed} MHz`,
-                        color: '#7cc4ff'
-                      },
-                      { label: 'Form Factor', value: display(mod.formFactor) },
-                      { label: 'Manufacturer', value: display(mod.manufacturer), span: 2 },
-                      {
-                        label: 'Part Number',
-                        value: display(mod.partNum),
-                        mono: true,
-                        copyable: true,
-                        span: 2
-                      },
-                      {
-                        label: 'Serial Number',
-                        value: display(mod.serialNum),
-                        mono: true,
-                        copyable: true,
-                        span: 2
-                      },
-                      {
-                        label: 'Voltage (Configured)',
-                        value: mod.voltageConfigured == null ? 'N/A' : `${mod.voltageConfigured} V`
-                      },
-                      {
-                        label: 'Voltage Range',
-                        value:
-                          mod.voltageMin == null && mod.voltageMax == null
-                            ? 'N/A'
-                            : `${mod.voltageMin == null ? '?' : mod.voltageMin} to ${
-                                mod.voltageMax == null ? '?' : mod.voltageMax
-                              } V`
-                      }
-                    ]}
-                  />
-                </GlassCard>
-              )
-            })}
-          </div>
-        )}
-      </Section>
-
-      {hasMem && (
-        <Section icon={<BarsOutlined />} title="LOW-LEVEL BREAKDOWN" color={ACCENT}>
-          <SpecGrid
-            columns={4}
+      <Section title="Kernel accounting" desc="Snapshot taken at launch">
+        <Panel>
+          <Props
+            cols={3}
             items={[
-              { label: 'Free', value: formatBytes(mem.free), color: '#10b981' },
-              { label: 'Buffers', value: formatBytes(mem.buffers) },
-              { label: 'Cached', value: formatBytes(mem.cached) },
-              { label: 'Slab', value: formatBytes(mem.slab), hint: 'Kernel data structures' },
+              { label: 'Total', value: formatBytes(mem?.total) },
+              { label: 'Free', value: mem ? formatBytes(mem.free) : null },
+              { label: 'Active', value: mem ? formatBytes(mem.active) : null },
+              { label: 'Buffers', value: mem?.buffers ? formatBytes(mem.buffers) : null },
+              { label: 'Cached', value: mem?.cached ? formatBytes(mem.cached) : null },
+              {
+                label: 'Buffers and cache',
+                value: mem?.buffcache ? formatBytes(mem.buffcache) : null
+              },
+              {
+                label: 'Slab',
+                value: mem?.slab ? formatBytes(mem.slab) : null,
+                hint: 'Kernel data structures'
+              },
               {
                 label: 'Reclaimable',
-                value: formatBytes(mem.reclaimable),
-                hint: 'Slab memory that can be freed'
+                value: mem?.reclaimable ? formatBytes(mem.reclaimable) : null,
+                hint: 'Memory the system can free on demand'
               },
               {
                 label: 'Writeback',
-                value: mem.writeback == null ? 'N/A' : formatBytes(mem.writeback),
-                hint: 'Pages queued for disk write'
+                value: mem?.writeback != null ? formatBytes(mem.writeback) : null
               },
-              {
-                label: 'Dirty',
-                value: mem.dirty == null ? 'N/A' : formatBytes(mem.dirty),
-                hint: 'Modified pages not yet written'
-              },
-              {
-                label: 'Physical Installed',
-                value: installed > 0 ? formatBytes(installed) : 'N/A',
-                hint: 'Sum of module capacities reported by SMBIOS'
-              }
+              { label: 'Dirty', value: mem?.dirty != null ? formatBytes(mem.dirty) : null },
+              { label: 'Swap total', value: mem?.swaptotal ? formatBytes(mem.swaptotal) : null }
             ]}
           />
-        </Section>
-      )}
-    </div>
+        </Panel>
+      </Section>
+    </Page>
   )
 }

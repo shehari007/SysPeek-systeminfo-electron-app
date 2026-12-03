@@ -14,9 +14,24 @@ import { join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import iconAsset from '../../resources/icon.png?asset'
-import { CH, type DynamicStats, type SystemMeta, type AppSettings, type ExportResult } from '@shared/ipc'
-import { getStatic, getDynamic, getProcesses, isElevated } from './sysinfo'
-import { startCpuClockMonitor, stopCpuClockMonitor } from './cpuclock'
+import { memoryInUse } from '@shared/memory'
+import {
+  CH,
+  type DynamicStats,
+  type SystemMeta,
+  type AppSettings,
+  type ExportResult
+} from '@shared/ipc'
+import {
+  getStatic,
+  getDynamic,
+  getProcesses,
+  getWifiNetworks,
+  getVersions,
+  getBattery,
+  isElevated
+} from './sysinfo'
+import { startPerfCounters, stopPerfCounters } from './perfcounters'
 import { startSensorMonitor, stopSensorMonitor } from './sensors'
 import { getSettings, setSettings, getBounds, setBounds } from './store'
 import { initUpdater, checkForUpdates, quitAndInstall, getUpdateStatus } from './updater'
@@ -25,11 +40,13 @@ import { buildMenu } from './menu'
 import { relaunchAsAdmin } from './elevate'
 
 const APP_ID = 'com.electron.syspeek'
-const SPLASH_FALLBACK_MS = 15000
 const NOTIFY_DEBOUNCE_MS = 60000
+// Matches the renderer's canvas color for each theme so the window never
+// flashes a different color before the first paint.
+const WINDOW_BG = { dark: '#111113', light: '#f6f6f7' } as const
 
 let mainWindow: BrowserWindow | null = null
-let splashWindow: BrowserWindow | null = null
+let metaPromise: Promise<SystemMeta> | null = null
 let pollTimer: NodeJS.Timeout | null = null
 let isQuitting = false
 const lastNotify: Record<string, number> = {}
@@ -59,35 +76,6 @@ function isDev(): boolean {
 /* Windows                                                                     */
 /* -------------------------------------------------------------------------- */
 
-function createSplash(): void {
-  splashWindow = new BrowserWindow({
-    width: 460,
-    height: 540,
-    resizable: false,
-    frame: false,
-    transparent: true,
-    alwaysOnTop: true,
-    skipTaskbar: true,
-    show: false,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
-  })
-
-  if (isDev()) {
-    splashWindow.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/splash.html`)
-  } else {
-    splashWindow.loadFile(rendererFile('splash.html'))
-  }
-  splashWindow.once('ready-to-show', () => splashWindow?.show())
-}
-
-function closeSplash(): void {
-  if (!splashWindow || splashWindow.isDestroyed()) return
-  const splash = splashWindow
-  splashWindow = null
-  splash.destroy()
-  revealMainWindow()
-}
-
 function revealMainWindow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return
   const startMode = getSettings().startMode
@@ -116,7 +104,7 @@ function createMainWindow(): void {
     minWidth: 960,
     minHeight: 640,
     show: false,
-    backgroundColor: '#0b1220',
+    backgroundColor: WINDOW_BG[getSettings().theme] ?? WINDOW_BG.dark,
     autoHideMenuBar: true,
     title: `SysPeek ${app.getVersion()}`,
     icon: iconAsset,
@@ -137,11 +125,10 @@ function createMainWindow(): void {
     mainWindow.loadFile(rendererFile('index.html'))
   }
 
-  // If the renderer never signals it finished loading data, reveal anyway.
-  setTimeout(() => {
-    if (splashWindow) closeSplash()
-    else revealMainWindow()
-  }, SPLASH_FALLBACK_MS)
+  // Show the window as soon as the shell has painted. Live telemetry streams in
+  // immediately and the hardware inventory fills in behind it, so there is no
+  // splash screen holding the user up while the slow probes run.
+  mainWindow.once('ready-to-show', () => revealMainWindow())
 
   mainWindow.on('maximize', () => persistBounds())
   mainWindow.on('unmaximize', () => persistBounds())
@@ -242,20 +229,24 @@ function fromMainWindow(event: IpcMainInvokeEvent | IpcMainEvent): boolean {
 function startPolling(intervalMs: number): void {
   stopPolling()
   let busy = false
-  pollTimer = setInterval(async () => {
-    if (busy || !mainWindow || mainWindow.isDestroyed()) return
-    busy = true
-    try {
-      const stats = await getDynamic()
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(CH.statsUpdate, stats)
-      updateTrayStats(stats)
-      maybeNotify(stats)
-    } catch {
-      /* transient sensor read errors are ignored */
-    } finally {
-      busy = false
-    }
-  }, Math.max(1000, intervalMs))
+  pollTimer = setInterval(
+    async () => {
+      if (busy || !mainWindow || mainWindow.isDestroyed()) return
+      busy = true
+      try {
+        const stats = await getDynamic()
+        if (mainWindow && !mainWindow.isDestroyed())
+          mainWindow.webContents.send(CH.statsUpdate, stats)
+        updateTrayStats(stats)
+        maybeNotify(stats)
+      } catch {
+        /* transient sensor read errors are ignored */
+      } finally {
+        busy = false
+      }
+    },
+    Math.max(1000, intervalMs)
+  )
 }
 
 function stopPolling(): void {
@@ -285,7 +276,7 @@ function maybeNotify(stats: DynamicStats): void {
   if (stats.cpuLoad >= thresholds.cpuLoad) {
     fire('cpu', 'High CPU load', `CPU load is at ${stats.cpuLoad}%`)
   }
-  const memPct = stats.mem.total ? (stats.mem.used / stats.mem.total) * 100 : 0
+  const memPct = stats.mem.total ? (memoryInUse(stats.mem) / stats.mem.total) * 100 : 0
   if (memPct >= thresholds.memUsage) {
     fire('mem', 'High memory usage', `Memory usage is at ${Math.round(memPct)}%`)
   }
@@ -302,6 +293,9 @@ function maybeNotify(stats: DynamicStats): void {
 
 function applyLoginItem(openAtLogin: boolean): void {
   if (process.platform === 'linux') return
+  // Only touch the OS login items when the state actually changes. Writing it
+  // on every launch is wasted work, and macOS refuses it for unsigned builds.
+  if (app.getLoginItemSettings().openAtLogin === openAtLogin) return
   app.setLoginItemSettings({ openAtLogin })
 }
 
@@ -309,7 +303,10 @@ function applySettings(patch: Partial<AppSettings>): AppSettings {
   const next = setSettings(patch)
   if ('refreshMs' in patch) restartPolling()
   if ('launchAtStartup' in patch) applyLoginItem(next.launchAtStartup)
-  if ('theme' in patch) nativeTheme.themeSource = next.theme
+  if ('theme' in patch) {
+    nativeTheme.themeSource = next.theme
+    mainWindow?.setBackgroundColor(WINDOW_BG[next.theme] ?? WINDOW_BG.dark)
+  }
   // Apply the launch mode immediately so the choice is visible right away.
   if ('startMode' in patch && mainWindow && !mainWindow.isDestroyed()) {
     if (next.startMode === 'fullscreen') mainWindow.setFullScreen(true)
@@ -325,6 +322,12 @@ function applySettings(patch: Partial<AppSettings>): AppSettings {
 /* -------------------------------------------------------------------------- */
 /* Reports                                                                     */
 /* -------------------------------------------------------------------------- */
+
+function getMeta(): Promise<SystemMeta> {
+  // Elevation is fixed for the life of the process, so this is computed once.
+  if (!metaPromise) metaPromise = buildMeta()
+  return metaPromise
+}
 
 async function buildMeta(): Promise<SystemMeta> {
   return {
@@ -352,16 +355,18 @@ async function exportReport(): Promise<ExportResult> {
   if (result.canceled || !result.filePath) return { ok: false, canceled: true }
 
   try {
-    const [staticInfo, dynamic, procs, meta] = await Promise.all([
+    const [staticInfo, dynamic, procs, meta, wifiNetworks, versions] = await Promise.all([
       getStatic(),
       getDynamic(),
       getProcesses(50),
-      buildMeta()
+      getMeta(),
+      getWifiNetworks().catch(() => []),
+      getVersions().catch(() => ({}))
     ])
     const report = {
       generatedAt: new Date().toISOString(),
       app: meta,
-      static: staticInfo,
+      static: { ...staticInfo, wifiNetworks, versions },
       live: dynamic,
       topProcesses: procs.list
     }
@@ -384,15 +389,55 @@ function registerIpc(): void {
     }
   }
 
-  ipcMain.handle(CH.sysStatic, guardHandle(() => getStatic()))
-  ipcMain.handle(CH.sysDynamic, guardHandle(() => getDynamic()))
-  ipcMain.handle(CH.sysProcesses, guardHandle(() => getProcesses()))
-  ipcMain.handle(CH.meta, guardHandle(() => buildMeta()))
-  ipcMain.handle(CH.settingsGet, guardHandle(() => getSettings()))
-  ipcMain.handle(CH.reportExport, guardHandle(() => exportReport()))
-  ipcMain.handle(CH.relaunchAdmin, guardHandle(() => relaunchAsAdmin()))
-  ipcMain.handle(CH.updateCheck, guardHandle(() => checkForUpdates()))
-  ipcMain.handle(CH.updateGet, guardHandle(() => getUpdateStatus()))
+  ipcMain.handle(
+    CH.sysStatic,
+    guardHandle(() => getStatic())
+  )
+  ipcMain.handle(
+    CH.sysDynamic,
+    guardHandle(() => getDynamic())
+  )
+  ipcMain.handle(
+    CH.sysProcesses,
+    guardHandle(() => getProcesses())
+  )
+  ipcMain.handle(
+    CH.sysVersions,
+    guardHandle(() => getVersions())
+  )
+  ipcMain.handle(
+    CH.sysBattery,
+    guardHandle(() => getBattery())
+  )
+  ipcMain.handle(
+    CH.meta,
+    guardHandle(() => getMeta())
+  )
+  ipcMain.handle(
+    CH.settingsGet,
+    guardHandle(() => getSettings())
+  )
+  ipcMain.handle(
+    CH.reportExport,
+    guardHandle(() => exportReport())
+  )
+  ipcMain.handle(
+    CH.relaunchAdmin,
+    guardHandle(() => relaunchAsAdmin())
+  )
+  ipcMain.handle(
+    CH.updateCheck,
+    guardHandle(() => checkForUpdates())
+  )
+  ipcMain.handle(
+    CH.updateGet,
+    guardHandle(() => getUpdateStatus())
+  )
+
+  ipcMain.handle(CH.sysWifi, (event, rescan: unknown) => {
+    if (!fromMainWindow(event)) throw new Error('Unauthorized IPC sender')
+    return getWifiNetworks(rescan === true)
+  })
 
   ipcMain.handle(CH.settingsSet, (event, patch: Partial<AppSettings>) => {
     if (!fromMainWindow(event)) throw new Error('Unauthorized IPC sender')
@@ -411,10 +456,6 @@ function registerIpc(): void {
     } catch {
       return { ok: false, reason: 'invalid-url' }
     }
-  })
-
-  ipcMain.on(CH.splashDone, (event) => {
-    if (fromMainWindow(event)) closeSplash()
   })
 
   ipcMain.on(CH.updateInstall, (event) => {
@@ -447,7 +488,6 @@ if (!app.requestSingleInstanceLock()) {
     nativeTheme.themeSource = settings.theme
     applyLoginItem(settings.launchAtStartup)
 
-    createSplash()
     createMainWindow()
     registerIpc()
 
@@ -470,7 +510,7 @@ if (!app.requestSingleInstanceLock()) {
       initUpdater(mainWindow)
     }
 
-    startCpuClockMonitor()
+    startPerfCounters()
     startSensorMonitor()
     startPolling(settings.refreshMs)
     if (app.isPackaged) checkForUpdates()
@@ -489,7 +529,7 @@ if (!app.requestSingleInstanceLock()) {
 app.on('before-quit', () => {
   isQuitting = true
   stopPolling()
-  stopCpuClockMonitor()
+  stopPerfCounters()
   stopSensorMonitor()
   destroyTray()
 })
